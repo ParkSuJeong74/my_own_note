@@ -99,8 +99,6 @@ try{
   const token=(await results.find(r=>r.status===200).json()).token;
   const stored=(await db.query('SELECT token_hash FROM easyopen_device_sessions')).rows[0].token_hash;assert.equal(stored,hash(token));assert.notEqual(stored,token);
   const headers={authorization:'Bearer '+token};const account=await request('/v1/auth/device/session',{headers});assert.equal(account.status,200);assert.deepEqual(await account.json(),{email:'qa@example.invalid',entitlements:[]});
-  assert.equal((await request('/v1/auth/device/session',{method:'DELETE',headers})).status,200);
-  assert.equal((await request('/v1/auth/device/session',{headers})).status,401);
   assert.equal((await request('/v1/auth/device/session',{headers:{authorization:'Bearer '+browserToken}})).status,401);
   const expired=await start();await db.query("UPDATE easyopen_device_requests SET expires_at=now()-interval '1 second' WHERE device_hash=$1",[hash(expired.deviceCode)]);
   assert.equal((await approve(expired.userCode)).status,400);assert.equal((await post('/v1/auth/device/exchange',{deviceCode:expired.deviceCode})).status,400);
@@ -110,9 +108,24 @@ try{
   const adminHeaders={cookie:'easyopen_session='+adminToken,origin:publicOrigin,'content-type':'application/json'};
   assert.equal((await request('/v1/admin/users',{headers:adminHeaders})).status,200);
   assert.equal((await request('/v1/admin/users',{headers:{authorization:'Bearer '+token}})).status,403);
-  const grantPath='/v1/admin/users/'+user.id+'/entitlements/commercial:cosyvoice-studio';
+  const adminPage=await request('/admin',{headers:adminHeaders});
+  assert.equal(adminPage.status,200);
+  assert.match(await adminPage.text(),/Jellyfin Plus 수동 권한/);
+  const memberPage=await request('/admin',{headers:{cookie:'easyopen_session='+browserToken}});
+  assert.doesNotMatch(await memberPage.text(),/Jellyfin Plus 수동 권한/);
+  const grantPath='/v1/admin/users/'+user.id+'/entitlements/commercial:jellyfin-plus';
   assert.equal((await request(grantPath,{method:'PUT',headers:{...adminHeaders,origin:'https://attacker.invalid'},body:JSON.stringify({active:true})})).status,403);
-  for(const active of [true,false])assert.equal((await request(grantPath,{method:'PUT',headers:adminHeaders,body:JSON.stringify({active})})).status,200);
+  assert.equal((await request(grantPath,{method:'PUT',headers:{cookie:'easyopen_session='+browserToken,origin:publicOrigin,'content-type':'application/json'},body:JSON.stringify({active:true})})).status,403);
+  for(const active of [true,false]){
+    assert.equal((await request(grantPath,{method:'PUT',headers:adminHeaders,body:JSON.stringify({active})})).status,200);
+    const updated=await request('/v1/auth/device/session',{headers});
+    assert.equal(updated.status,200);
+    assert.deepEqual((await updated.json()).entitlements,active?['commercial:jellyfin-plus']:[]);
+  }
+  assert.equal((await request(grantPath,{method:'PUT',headers:adminHeaders,body:JSON.stringify({active:true,endsAt:'2000-01-01T00:00:00Z'})})).status,200);
+  assert.deepEqual((await (await request('/v1/auth/device/session',{headers})).json()).entitlements,[]);
+  assert.equal((await request('/v1/auth/device/session',{method:'DELETE',headers})).status,200);
+  assert.equal((await request('/v1/auth/device/session',{headers})).status,401);
   const billing=await post('/v1/billing/checkout-sessions',{},adminHeaders);assert.equal(billing.status,503);assert.equal((await billing.json()).error,'billing_provider_not_configured');
   const records=(await db.query('SELECT device_hash,user_code_hash FROM easyopen_device_requests')).rows;assert.ok(!JSON.stringify(records).includes(a.deviceCode));assert.ok(!JSON.stringify(records).includes(a.userCode));
   const loggedIn=await request('/workspace/purchases',{headers:{cookie:'easyopen_session='+browserToken}});assert.equal(loggedIn.status,200);assert.ok((await loggedIn.text()).includes('qa@example.invalid'));

@@ -36,6 +36,7 @@ export interface EasyOpenBridge{
  jellyfinStatus():Promise<JellyfinStatus>;
  jellyfinAction(action:'prepare'|'launch'|'open'|'forget'):Promise<OperationResult>;
  jellyfinConnection():Promise<JellyfinConnection>;
+ jellyfinPlusMediaCheck():Promise<import('../electron/jellyfin-plus').MediaFolderResult>;
  selectJellyfinMediaFolder():Promise<{ok:boolean;path?:string;message:string}>;
  copyJellyfinAddress():Promise<OperationResult>;
  status(id:string):Promise<'installed'|'not-installed'|'unknown'>;

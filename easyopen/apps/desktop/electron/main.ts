@@ -1,4 +1,5 @@
 import {createAccountClient} from './account';
+import {runMediaFolderCheck} from './jellyfin-plus';
 import {readJellyfinContainerStatus} from './jellyfin-container-status';
 import {app,BrowserWindow,clipboard,dialog,ipcMain,shell,session} from 'electron';
 import {join} from 'node:path';
@@ -321,6 +322,25 @@ app.whenReady().then(async()=>{
     finally{busy=false;}
   });
   const accountClient=createAccountClient(app.getPath('userData'));
+  let mediaCheckRunning = false;
+  ipcMain.handle('easyopen:jellyfin-plus-media-check', async e => {
+    authorize(e);
+    if (!win || !['darwin', 'win32'].includes(platform()) || mediaCheckRunning) return {status: 'unavailable'};
+    const owner = win;
+    mediaCheckRunning = true;
+    try {
+      return await runMediaFolderCheck({
+        check: () => accountClient.check(),
+        async chooseFolder() {
+          if (owner.isDestroyed()) return undefined;
+          const selection = await dialog.showOpenDialog(owner, {title: '점검할 미디어 폴더 선택', properties: ['openDirectory']});
+          return selection.canceled ? undefined : selection.filePaths[0];
+        },
+      });
+    } finally {
+      mediaCheckRunning = false;
+    }
+  });
   ipcMain.handle('easyopen:account-state',async e=>{authorize(e);return accountClient.check();});
   ipcMain.handle('easyopen:account-connect',async e=>{authorize(e);const state=await accountClient.begin();await shell.openExternal('https://easyopen-api.mano.io.kr/workspace/connect');return state;});
   ipcMain.handle('easyopen:account-logout',async e=>{authorize(e);return accountClient.logout();});

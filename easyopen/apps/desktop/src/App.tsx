@@ -12,6 +12,7 @@ import {canTryWinget, catalogSummary, desktopPlatform, getActionLabel, needsCont
 import {loadManagedAppIds, recordManagedAction} from './ownership';
 import QRCode from 'qrcode';
 import {desktopJellyfinGuide} from './jellyfin-guide';
+import JellyfinPlusPanel from './jellyfin-plus-panel';
 
 const bundledApps = data as CatalogApp[];
 const pageLabels: Record<Page,string> = {home:'홈', discover:'프로그램 찾기',installed:'내 프로그램',settings:'설정',updates:'업데이트',library:'보관함',tasks:'진행 중인 작업',runtime:'실행 환경'};
@@ -375,6 +376,12 @@ export default function App(){
         <div className="panel-buttons"><button className="primary-button" onClick={()=>actOn(selected)}>{selected.id==='cosyvoice'&&nativeWindows?(cosyvoiceContainer?.updateAvailable?'CosyVoice 업데이트':containers.some(c=>c.name==='easyopen-cosyvoice'&&c.state==='running')?'EasyOpen에서 열기':containers.some(c=>c.name==='easyopen-cosyvoice')?'Runtime에서 관리':cosyvoiceContainer?.available?'설치':'이미지 준비 중'):(primaryLabelFor(selected)??getActionLabel(selected,status[selected.id]??'unknown',Boolean(nativeWindows)))}<ArrowUpRight size={16}/></button><button className={`save-button ${favorites.includes(selected.id)?'is-saved':''}`} onClick={()=>saveApp(selected)} title="보관함에 저장"><FolderHeart size={18}/>{favorites.includes(selected.id)?'저장됨':'보관함 저장'}</button></div>
         {nativeWindows&&canTryWinget(selected)&&<div className="caution"><CircleAlert size={17}/><span>{status[selected.id]==='installed'&&!managedApps.includes(selected.id)?'이 앱은 EasyOpen으로 설치하지 않았습니다. 계속하면 기존 앱을 WinGet으로 업데이트합니다.':'WinGet 설치·업데이트는 Windows 실기기에서 검증되지 않은 베타 기능이에요. 실행 전 작업 내용을 확인해 주세요.'}</span></div>}
         <div className="detail-section"><h3>설치 전 확인</h3><p>{selected.requirements}</p></div>
+        {selected.id === 'jellyfin' && window.easyopen && ['darwin', 'win32'].includes(machine?.platform ?? '') && (
+          <JellyfinPlusPanel
+            scan={() => window.easyopen!.jellyfinPlusMediaCheck()}
+            onAccountSettings={() => changePage('settings')}
+          />
+        )}
         {selected.id!=='jellyfin'&&<div className="detail-section"><h3>첫 사용 가이드</h3><p>{selected.guide}</p></div>}
         {selected.id==='jellyfin'&&<div className="detail-section jellyfin-guide"><div className="guide-heading"><span>처음부터 차근차근</span><h3>Jellyfin 시작 가이드</h3><p>어려운 설정은 뒤로 미루고, 아래 순서대로 한 단계씩 진행하세요.</p></div><ol>{desktopJellyfinGuide(machine?.platform??'unknown').map((step,index)=><li key={step.title}><span>{index+1}</span><div><strong>{step.title}</strong><p>{step.body}</p></div></li>)}</ol><div className="guide-trust"><ShieldCheck size={17}/><p>EasyOpen은 Jellyfin 관리자 비밀번호와 영상 파일을 수집하지 않습니다.</p></div></div>}
         {selected.id==='cosyvoice'&&<div className="detail-section"><h3>이 PC의 CosyVoice 준비 상태</h3>{cosyvoiceReadiness?<><p>{cosyvoiceReadiness.supported?'1차 설치 조건을 확인했습니다. Windows 실기기 검증 전인 시험 기능입니다.':'아직 1차 설치 조건을 모두 확인하지 못했습니다.'}</p><dl className="definition-list">{cosyvoiceReadiness.checks.map(check=><div key={check.id}><dt>{check.ok?'확인':'확인 필요'} · {check.label}</dt><dd>{check.detail}</dd></div>)}</dl><p>{cosyvoiceContainer?.message}</p><p><small>후보 기준: 공식 GitHub CosyVoice commit {cosyvoiceReadiness.candidate.commit.slice(0,7)} · 모델 원본 승인 전</small></p></>:<p>Electron 앱에서 PC 상태를 확인해 주세요.</p>}</div>}

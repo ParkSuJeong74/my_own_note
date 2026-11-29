@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('easyopen',{
   jellyfinStatus:()=>ipcRenderer.invoke('easyopen:jellyfin-status'),
   jellyfinAction:(action:'prepare'|'launch'|'open'|'forget')=>ipcRenderer.invoke('easyopen:jellyfin-action',action),
   jellyfinConnection:()=>ipcRenderer.invoke('easyopen:jellyfin-connection'),
+  jellyfinPlusMediaCheck:()=>ipcRenderer.invoke('easyopen:jellyfin-plus-media-check'),
   selectJellyfinMediaFolder:()=>ipcRenderer.invoke('easyopen:jellyfin-select-media-folder'),
   copyJellyfinAddress:()=>ipcRenderer.invoke('easyopen:jellyfin-copy-address'),
   status:(id:string)=>ipcRenderer.invoke('easyopen:status',id),
