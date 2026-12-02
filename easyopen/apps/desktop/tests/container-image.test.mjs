@@ -240,9 +240,9 @@ test('Windows 사용자 시험 설치 파일은 개발 호스트와 무관하게
   assert.match(releaseWorkflow,/npm run package:win -- --config\.extraMetadata\.easyopenUpdates=/);
 });
 
-test('Android 내부 후보는 debug APK, 공개 후보는 서명된 APK와 Play AAB로 분리한다',()=>{
-  assert.match(releaseWorkflow,/name: Build internal debug APK\n\s+if: \$\{\{ !inputs\.publish \}\}/);
-  assert.match(releaseWorkflow,/\.\/gradlew assembleDebug --no-daemon/);
+test('Android 패키징은 내부 앱 번들과 공개 서명을 검증한다',()=>{
+  assert.match(releaseWorkflow,/name: Build internal APK with embedded app\n\s+if: \$\{\{ !inputs\.publish \}\}/);
+  assert.match(releaseWorkflow,/\.\/gradlew assembleRelease --no-daemon/);
   assert.match(releaseWorkflow,/name: Validate Android signing secrets\n\s+if: inputs\.publish/);
   assert.match(releaseWorkflow,/\.\/gradlew assembleRelease bundleRelease --no-daemon/);
   assert.match(releaseWorkflow,/name: Verify signed Play Store bundle/);
