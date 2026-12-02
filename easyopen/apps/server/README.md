@@ -8,7 +8,7 @@ Node **22.23.5**, NestJS 11, TypeORM 0.3, PostgreSQL 16.16. 인증/회원/기기
 - `accounts`: 회원·권한·감사 이벤트의 Repository와 TypeORM transaction.
 - `device`: 10분 연결 요청/브라우저 승인/일회 교환/7일 Bearer 세션. 교환의 PostgreSQL row lock은 TypeORM QueryRunner로 같은 트랜잭션에 유지한다.
 - `billing`: 공급자 연동 전 fail-closed API.
-- `database`: 기존 이름과 일치하는 EntitySchema 7개, DataSource, migration history/runner.
+- `database`: 계정, 기기, Jellyfin 배정 EntitySchema와 DataSource, migration history/runner.
 
 기존 `/v1` 경로, JSON 상태, cookie 이름/issuer/audience/서명 secret을 유지한다. 브라우저 cookie·native Bearer·관리자 권한은 서로 대체되지 않는다. 사용자/토큰/SQL 파라미터를 요청 로그에 출력하지 않는다. `synchronize:false`, `migrationsRun:false`를 고정한다.
 
@@ -20,9 +20,9 @@ Compose가 기존 Doppler 변수명을 그대로 사용한다. API/Admin origin�
 
 `npm run build && npm run migration:run`은 compiled TypeORM migration을 실행한다. `easyopen_migrations`에 적용 이력을 기록하고 PostgreSQL advisory lock으로 동시 배포를 직렬화한다. 전체 pending migration은 한 transaction이다.
 
-- 빈 DB: 기존 테이블과 기기 테이블을 생성한다.
-- 기존 001 SQL만 적용된 DB: 기존 회원/권한을 보존하고 기기 테이블을 추가한다.
-- 기존 001+002 SQL DB: IF NOT EXISTS로 기존 스키마를 보존하고 migration history를 baseline한다.
+- 빈 DB: 계정·기기와 호스팅 배정 테이블을 생성한다.
+- 기존 001 SQL만 적용된 DB: 기존 회원/권한을 보존하고 기기·배정 테이블을 추가한다.
+- 기존 001+002 SQL DB: 기존 스키마를 보존해 적용 이력을 기록하고 호스팅 배정 테이블을 추가한다.
 - 재실행: 적용 이력에 있는 migration은 건너뛴다.
 - 호환되지 않는 기존 스키마: 실패하며 중간 migration을 기록/부분 적용하지 않는다. 기존 스키마를 검사해 수동 보정한 뒤 재시도한다.
 
@@ -35,9 +35,15 @@ Compose가 기존 Doppler 변수명을 그대로 사용한다. API/Admin origin�
 5. 성공한 경우에만 NestJS·Next.js를 교체하고 두 health가 정상인지 확인.
 6. 성공 후에만 EasyOpen 배포 fingerprint 저장. 실패한 배포는 다음 실행에서 다시 시도한다.
 
+공개 API에서 `GET /api/health`가 200과 `database: true`를 반환하고, 인증 헤더 없이 `GET /v1/auth/device/jellyfin-hosting`을 호출하면 401을 반환하는지 확인한다. 파일럿 계정으로 배정 → 앱 내부에서 Jellyfin 로그인·재생 → 배정 해제 후 새로 열기 차단을 확인한다.
+
 원격 DB/secret/터널 설정은 자동 변경하지 않는다. loopback 3200 및 공개 origin은 유지하고 backend에는 호스트 port를 게시하지 않는다. NestJS는 Google 접속을 위해 기존 proxy 네트워크에도 연결한다.
 
 롤백은 이전 앱 이미지/SHA로 수행하고 기존 DB와 새 additive 테이블을 유지한다. 자동 migration down/volume 삭제를 금지한다. 기존 초기화 SQL 파일을 다시 수동 적용할 필요는 없다.
+
+## Jellyfin 호스팅 배정
+
+관리자 화면에서 이미 준비한 회원 전용 서버 ID를 배정한다. 앱은 기기 인증으로 `GET /v1/auth/device/jellyfin-hosting`에서 본인에게 배정된 `https://{서버 ID}.jellyfin.mano.io.kr` 주소를 확인한다. 배정은 세 번째 TypeORM migration에 저장되고 관리자 변경은 감사 이벤트를 남긴다. 배정 해제 뒤에도 서버 ID는 보관된다. 기존 Jellyfin 로그인의 회수는 인스턴스 관리 절차에서 처리한다. 서버 생성·DNS·저장공간·결제는 별도 운영 준비 항목이다.
 
 ## 검증
 
@@ -54,7 +60,7 @@ EASYOPEN_DOCKER_QA=1 npm run verify:integration
 
 검증 환경: PostgreSQL 16.16 / Node 22.23.5. npm audit에서 TypeORM의 glob/minimatch CLI 의존성에 moderate 3건이 남아 있다. 자동 patch 수정으로 해소되지 않았으며, 런타임 엔티티·migration은 사용자 입력 glob 없이 명시 배열을 사용한다. 호환 버전 업데이트를 추적한다.
 
-Docker 실행 검증은 저장소 루트에서 `docker build -t easyopen-account-server:qa easyopen/apps/server`, `docker build -t easyopen-account-web:qa easyopen/apps/account-web` 후 서버 경로에서 `EASYOPEN_DOCKER_QA=1 node scripts/verify-containers.mjs`로 수행한다. 임시 network/DB/server/web을 만들고 읽기 전용 파일시스템·migration·프록시·SSR·기기 요청 및 웹 secret 부재를 확인한다. 테스트 자원은 label 소유 확인 후 정리하며 QA 이미지만 cache에 남긴다.
+Docker 실행 검증은 저장소 루트에서 `docker build -t easyopen-account-server:qa easyopen/apps/server`, `docker build -t easyopen-account-web:qa easyopen/apps/account-web` 후 서버 경로에서 `EASYOPEN_DOCKER_QA=1 node scripts/verify-containers.mjs`로 수행한다. 다른 이미지 태그로 검증하려면 `EASYOPEN_QA_SERVER_IMAGE`와 `EASYOPEN_QA_WEB_IMAGE`를 지정한다. 빈 DB와 기존 SQL DB에 migration을 각각 실행한 뒤 기존 기기 세션, 호스팅 배정·해제와 접근 제한, 이용 권한 화면을 확인한다. 읽기 전용 파일시스템과 웹 이미지의 비밀값 격리도 확인하며 테스트용 컨테이너와 네트워크는 소유 확인 후 정리한다.
 
 ### 배포 중 코드 점검 보완
 

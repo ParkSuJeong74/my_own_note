@@ -1,7 +1,41 @@
-const assert=require('node:assert/strict');const test=require('node:test');const {AccountClient}=require('../index.cjs');
+const assert=require('node:assert/strict');const test=require('node:test');const {AccountClient,hostedJellyfinOrigin,isHostedJellyfinNavigation}=require('../index.cjs');
 const secret='a'.repeat(64),token='b'.repeat(64);
 function fixture(responses){let stored=null;const calls=[];const storage={async ready(){},async get(){return stored;},async set(t){stored=t;},async clear(){stored=null;}};const client=new AccountClient(storage,'desktop',async(url,options)=>{assert.ok(url.startsWith('https://easyopen-api.mano.io.kr/'));assert.equal(options.redirect,'error');calls.push({url,options});const next=responses.shift();if(next instanceof Error)throw next;return new Response(JSON.stringify(next.body),{status:next.status??200});});return {client,storage,calls,getStored:()=>stored};}
 const start={body:{deviceCode:secret,userCode:'ABCD-1234-5678'}};
+const hostingOrigin='https://qa-tenant.jellyfin.mano.io.kr';
+
+test('hosting opens only the freshly assigned HTTPS origin and never caches access',async()=>{
+ const f=fixture([{body:{url:hostingOrigin}},{body:{url:null}},new Error('offline'),{status:401,body:{error:'unauthorized'}}]);
+ assert.equal((await f.client.hostedJellyfin()).status,'signed-out');
+ assert.equal(f.calls.length,0);
+ await f.storage.set(token);
+ assert.deepEqual(await f.client.hostedJellyfin(),{status:'ready',origin:hostingOrigin});
+ assert.equal(f.calls[0].url,'https://easyopen-api.mano.io.kr/v1/auth/device/jellyfin-hosting');
+ assert.equal(f.calls[0].options.headers.authorization,'Bearer '+token);
+ assert.equal(f.calls[0].options.cache,'no-store');
+ assert.equal((await f.client.hostedJellyfin()).status,'unassigned');
+ assert.equal((await f.client.hostedJellyfin()).status,'unavailable');
+ assert.equal((await f.client.hostedJellyfin()).status,'signed-out');
+});
+
+test('hosted navigation is confined to the assigned tenant',async()=>{
+ assert.equal(hostedJellyfinOrigin(hostingOrigin+'/'),hostingOrigin);
+ assert.ok(isHostedJellyfinNavigation(hostingOrigin,hostingOrigin+'/web/index.html#/login'));
+ for(const target of ['https://other.jellyfin.mano.io.kr','http://qa-tenant.jellyfin.mano.io.kr',
+   'https://qa-tenant.jellyfin.mano.io.kr:8443','https://a.b.jellyfin.mano.io.kr','https://jellyfin.mano.io.kr',
+   'https://qa-tenant.jellyfin.mano.io.kr.attacker.invalid','https://name@qa-tenant.jellyfin.mano.io.kr',
+   'https://127.0.0.1','data:text/html,x','about:blank']){
+  if(!target.startsWith('https://other.'))assert.equal(hostedJellyfinOrigin(target),null);
+  assert.equal(isHostedJellyfinNavigation(hostingOrigin,target),false);
+ }
+ for(const url of [hostingOrigin+'/web/index.html',hostingOrigin+'?token=bad',hostingOrigin+'#bad']){
+  assert.equal(hostedJellyfinOrigin(url),null);
+ }
+ const f=fixture([{body:{url:'https://untrusted.invalid'}},{status:404,body:{error:'not_found'}}]);
+ await f.storage.set(token);
+ assert.equal((await f.client.hostedJellyfin()).status,'unavailable');
+ assert.equal((await f.client.hostedJellyfin()).status,'unavailable');
+});
 test('only approved exchange stores a token; public state never leaks credentials',async()=>{
  const f=fixture([start,{status:400,body:{error:'authorization_pending'}},{body:{token}},{body:{email:'test@example.invalid',entitlements:[]}}]);
  assert.equal((await f.client.begin()).status,'pending');assert.equal(f.getStored(),null);

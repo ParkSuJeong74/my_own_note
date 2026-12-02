@@ -215,6 +215,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check Expo compatibility
+        run: npx --no-install expo install --check
+
       - name: Install Doppler CLI
         if: inputs.publish
         uses: dopplerhq/cli-action@v4
@@ -240,9 +246,6 @@ jobs:
           test -n "$EASYOPEN_ANDROID_KEY_ALIAS"
           test -n "$EASYOPEN_ANDROID_KEYSTORE_PASSWORD"
           test -n "$EASYOPEN_ANDROID_KEY_PASSWORD"
-
-      - name: Install dependencies
-        run: npm ci
 
       - name: Test
         run: npm test

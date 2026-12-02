@@ -7,10 +7,11 @@ export type CatalogApp = {
   category: string;
   os: string[];
   officialUrl: string;
+  sourceUrl?: string;
   license: string;
   requirements: string;
   guide: string;
-  publication?: {mobile?: boolean};
+  publication?: {mobile?: boolean; mobileLocal?: boolean};
   install: Record<string, {
     method: string;
     storeUrl?: string;

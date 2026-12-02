@@ -7,7 +7,7 @@ import {fetchPresentation} from './presentation';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Activity, ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, CircleHelp, ExternalLink, FolderHeart, HardDrive, Info, Laptop, ListFilter, LoaderCircle, Mic2, Monitor, Package, PackageCheck, RefreshCw, Search, Settings2, Square, Play, ShieldCheck, Sparkles, WandSparkles, X} from 'lucide-react';
 import data from '../resources/catalog.json';
-import type {Action, AppUpdateState, CatalogApp, ContainerAppStatus, ContainerInstallProgress, CosyVoiceReadiness, JellyfinPrepareProgress, JellyfinStatus, Machine, ManagedContainer, RuntimeStatus} from './types';
+import type {Action, AppUpdateState, CatalogApp, ContainerAppStatus, ContainerInstallProgress, CosyVoiceReadiness, JellyfinStatus, Machine, ManagedContainer, RuntimeStatus} from './types';
 import {canTryWinget, catalogSummary, desktopPlatform, getActionLabel, needsContainerRuntime, visibleApps, type Page, type StatusMap, type UpdateMap} from './view-model';
 import {loadManagedAppIds, recordManagedAction} from './ownership';
 import QRCode from 'qrcode';
@@ -77,8 +77,8 @@ export default function App(){
   const [jellyfin,setJellyfin]=useState<JellyfinStatus|null>(null);
   const [jellyfinLanUrl,setJellyfinLanUrl]=useState<string|null>(null);
   const [jellyfinQr,setJellyfinQr]=useState<string|null>(null);
-  const [jellyfinMediaFolder,setJellyfinMediaFolder]=useState<string|null>(null);
-  const [jellyfinProgress,setJellyfinProgress]=useState<JellyfinPrepareProgress|null>(null);
+  const [hostingBusy,setHostingBusy]=useState(false);
+  const [hostingNotice,setHostingNotice]=useState('');
   const [status,setStatus]=useState<StatusMap>({});
   const [updates,setUpdates]=useState<UpdateMap>({});
   const [busy,setBusy]=useState(false);
@@ -108,7 +108,6 @@ export default function App(){
   useEffect(()=>{localStorage.setItem('easyopen-tasks',JSON.stringify(tasks.slice(0,50)));},[tasks]);
   useEffect(()=>window.easyopen?.onRuntimeLog(message=>setRuntimeLog(previous=>(previous+'\n'+message).slice(-6000))),[]);
   useEffect(()=>window.easyopen?.onContainerInstallProgress((id,value)=>setTasks(previous=>previous.map(task=>task.appId===id&&task.state==='running'?{...task,message:value.message,progress:value.percent,stage:value.stage}:task))),[]);
-  useEffect(()=>window.easyopen?.onJellyfinPrepareProgress(value=>setJellyfinProgress(value)),[]);
   useEffect(()=>{void window.easyopen?.checkAppUpdate().then(setAppUpdate).catch(()=>{});},[]);
   useEffect(()=>window.easyopen?.onAppUpdate(value=>setAppUpdate(value)),[]);
   useEffect(()=>{
@@ -129,15 +128,9 @@ export default function App(){
       const machineResult=await window.easyopen.machine();
       setMachine(machineResult);
       setAppUpdate(await window.easyopen.appUpdateStatus());
-      setRuntime(await window.easyopen.runtimeStatus());
-      setContainers(await window.easyopen.containers());
-      setCosyvoiceContainer(await window.easyopen.containerAppStatus('cosyvoice'));
-      setJellyfin(await window.easyopen.jellyfinStatus());
-      const connection=await window.easyopen.jellyfinConnection();
-      setJellyfinLanUrl(connection.lanUrl);
-      setJellyfinQr(connection.lanUrl?await QRCode.toDataURL(connection.lanUrl,{errorCorrectionLevel:'M',margin:2,width:220}):null);
-      const readiness=await window.easyopen.cosyvoiceReadiness();
-      setCosyvoiceReadiness(readiness);
+      await refreshJellyfin();
+      if(page==='runtime')await refreshRuntime();
+      if(selected?.id==='cosyvoice'&&machineResult.platform==='win32')await refreshCosyVoice();
       const results=await Promise.allSettled(apps.map(a=>window.easyopen!.status(a.id)));
       const nextStatus=Object.fromEntries(apps.map((a,i)=>[a.id,results[i].status==='fulfilled'?results[i].value:'unknown'])) as StatusMap;
       setStatus(nextStatus);
@@ -148,12 +141,40 @@ export default function App(){
     finally{setRefreshing(false);}
   }
   useEffect(()=>{void refresh();const off=window.easyopen?.onLog((_id,line)=>setLog(p=>(p+'\n'+line).slice(-7000)));return off;},[]);
+  useEffect(()=>{if(page==='runtime')void refreshRuntime();},[page]);
+  useEffect(()=>{
+    if(nativeWindows&&selected?.id==='cosyvoice')void refreshCosyVoice().catch(()=>setNotice('CosyVoice 환경을 확인하지 못했어요.'));
+  },[nativeWindows,selected?.id]);
+
+  async function refreshCosyVoice(){
+    const bridge=window.easyopen!;
+    const [readiness,availability,managed]=await Promise.all([
+      bridge.cosyvoiceReadiness(),bridge.containerAppStatus('cosyvoice'),bridge.containers(),
+    ]);
+    setCosyvoiceReadiness(readiness);
+    setCosyvoiceContainer(availability);
+    setContainers(managed);
+    setRuntime(readiness.runtime);
+    return {availability,managed,runtime:readiness.runtime};
+  }
+
+  async function refreshJellyfin(){
+    const bridge=window.easyopen;
+    if(!bridge)return null;
+    const next=await bridge.jellyfinStatus();
+    setJellyfin(next);
+    setStatus(previous=>({...previous,jellyfin:next.installed?'installed':next.state==='unknown'?'unknown':'not-installed'}));
+    const url=next.running?(await bridge.jellyfinConnection()).lanUrl:null;
+    setJellyfinLanUrl(url);
+    setJellyfinQr(url?await QRCode.toDataURL(url,{errorCorrectionLevel:'M',margin:2,width:220}):null);
+    return next;
+  }
 
   function changePage(next:Page){setPage(next);setCategory('전체');setQuery('');setSelected(null);}
-  function openApp(app:CatalogApp){setSelected(app);setAdvanced(false);setLog('');}
+  function openApp(app:CatalogApp){setSelected(app);setAdvanced(false);setLog('');setHostingNotice('');}
   function saveApp(app:CatalogApp){setFavorites(p=>p.includes(app.id)?p.filter(id=>id!==app.id):[...p,app.id]);}
   function primaryLabelFor(app:CatalogApp){
-    if(app.id==='jellyfin'&&['darwin','win32'].includes(machine?.platform??''))return jellyfin?.state==='unknown'||jellyfin?.state==='starting'?'상태 다시 확인':jellyfin?.running?'Jellyfin 열기':jellyfin?.installed?'다시 사용하기':'컨테이너 테스트 시작';
+    if(app.id==='jellyfin')return jellyfin?.running?'Jellyfin 열기':jellyfin?.state==='stopped'?'Jellyfin 시작':'서버 상태 확인';
     if(app.id==='cosyvoice'&&nativeWindows)return cosyvoiceContainer?.updateAvailable?'업데이트':containers.some(c=>c.name==='easyopen-cosyvoice'&&c.state==='running')?'열기':containers.some(c=>c.name==='easyopen-cosyvoice')?'관리':cosyvoiceContainer?.available?'설치':'준비 중';
     if(status[app.id]==='installed'&&canTryWinget(app)&&!managedApps.includes(app.id))return 'WinGet으로 업데이트';
     return undefined;
@@ -165,55 +186,51 @@ export default function App(){
     }catch(e){setNotice(e instanceof Error?e.message:'공식 링크를 열지 못했어요.');}
   }
   function actOn(app:CatalogApp){
-    if(app.id==='jellyfin'&&['darwin','win32'].includes(machine?.platform??'')){void useJellyfin(app);return;}
+    if(app.id==='jellyfin'){void useJellyfin();return;}
     if(app.id==='cosyvoice'&&nativeWindows){void useCosyVoice();return;}
     if(nativeWindows && canTryWinget(app))setConfirm({app,kind:status[app.id]==='installed'?'update':'install'});
     else void openOfficial(app);
   }
-  async function useJellyfin(app:CatalogApp){
-    if(!window.easyopen||busy)return;
-    if(needsContainerRuntime('jellyfin',runtime)){changePage('runtime');setNotice('Jellyfin을 테스트하려면 먼저 실행 환경을 준비해 주세요.');return;}
-    if(jellyfin?.state==='unknown'||jellyfin?.state==='starting'){
-      try{const status=await window.easyopen.jellyfinStatus();setJellyfin(status);setNotice(status.message);}
-      catch{setNotice('Jellyfin 상태를 확인하지 못했습니다. Docker 실행 상태를 확인해 주세요.');}
-      return;
-    }
-    setBusy(true);setNotice('');setJellyfinProgress(null);
+  async function useJellyfin(){
+    const bridge=window.easyopen;
+    if(!bridge){setNotice('EasyOpen 데스크톱에서 이 컴퓨터의 Jellyfin을 확인할 수 있어요.');return;}
+    if(busy)return;
+    setBusy(true);setNotice('');
     try{
-      const result=await window.easyopen.jellyfinAction(!jellyfin?.installed?'prepare':jellyfin.running?'open':'launch');
+      const current=await refreshJellyfin();
+      if(!current)return;
+      if(!current.running&&current.state!=='stopped'){setNotice(current.message);return;}
+      const result=await bridge.jellyfinAction(current.running?'open':'launch');
       setNotice(result.message);
-      if(result.ok){if(jellyfin?.installed&&!jellyfin.running)await new Promise(resolve=>setTimeout(resolve,1200));setJellyfin(await window.easyopen.jellyfinStatus());}
+      if(!current.running||!result.ok)await refreshJellyfin();
     }catch(error){setNotice(error instanceof Error?error.message:'Jellyfin 작업을 완료하지 못했습니다.');}
-    finally{setBusy(false);setJellyfinProgress(null);}
-  }
-  async function selectJellyfinMedia(){
-    if(!window.easyopen)return;
-    const result=await window.easyopen.selectJellyfinMediaFolder();
-    if(result.ok&&result.path)setJellyfinMediaFolder(result.path);
-    setNotice(result.message);
+    finally{setBusy(false);}
   }
   async function copyJellyfinAddress(){
     if(!window.easyopen)return;
     const result=await window.easyopen.copyJellyfinAddress();setNotice(result.message);
   }
-  async function manageJellyfin(action:'forget'){
-    if(!window.easyopen||busy)return;
-    setBusy(true);setNotice('');
-    try{const result=await window.easyopen.jellyfinAction(action);setNotice(result.message);if(result.ok)setJellyfin(await window.easyopen.jellyfinStatus());}
-    catch(error){setNotice(error instanceof Error?error.message:'Jellyfin 관리 작업을 완료하지 못했습니다.');}
-    finally{setBusy(false);}
+  async function openHostedJellyfin(){
+    if(hostingBusy)return;
+    if(!window.easyopen?.openHostedJellyfin){setHostingNotice('설치한 EasyOpen에서 내 호스팅 서버를 열 수 있어요.');return;}
+    setHostingBusy(true);setHostingNotice('');
+    try{setHostingNotice((await window.easyopen.openHostedJellyfin()).message);}
+    catch{setHostingNotice('호스팅 서버를 확인하지 못했어요. 다시 시도해 주세요.');}
+    finally{setHostingBusy(false);}
   }
   async function useCosyVoice(){
     if(!window.easyopen||busy)return;
-    const installed=containers.find(container=>container.name==='easyopen-cosyvoice');
-    if(installed&&cosyvoiceContainer?.updateAvailable){void updateCosyVoice();return;}
+    const current=await refreshCosyVoice().catch(()=>null);
+    if(!current){setNotice('CosyVoice 환경을 확인하지 못했어요.');return;}
+    const installed=current.managed.find(container=>container.name==='easyopen-cosyvoice');
+    if(installed&&current.availability.updateAvailable){void updateCosyVoice();return;}
     if(installed?.state==='running'){
       if(!await window.easyopen.openContainerApp('cosyvoice'))setNotice('CosyVoice 작업창을 열지 못했습니다.');
       return;
     }
     if(installed){changePage('runtime');setNotice('CosyVoice가 중지되어 있습니다. Runtime 화면에서 시작해 주세요.');return;}
-    if(!cosyvoiceContainer?.available){setNotice(cosyvoiceContainer?.message??'승인된 CosyVoice 이미지가 아직 준비되지 않았습니다.');return;}
-    if(needsContainerRuntime('cosyvoice',runtime)){changePage('runtime');setNotice('CosyVoice를 사용하려면 먼저 Runtime 준비를 완료해 주세요.');return;}
+    if(!current.availability.available){setNotice(current.availability.message);return;}
+    if(needsContainerRuntime('cosyvoice',current.runtime)){changePage('runtime');setNotice('CosyVoice를 사용하려면 먼저 실행 환경을 준비해 주세요.');return;}
     const taskId=`${Date.now()}-cosyvoice-install`;
     const task:TaskRecord={id:taskId,appId:'cosyvoice',appName:'CosyVoice',action:'install',state:'running',message:'컨테이너 설치를 시작했습니다.',createdAt:new Date().toISOString(),progress:0};
     setTasks(previous=>[task,...previous].slice(0,50));
@@ -294,7 +311,12 @@ export default function App(){
   }
   async function manageContainer(action:'start'|'stop'|'restart'|'remove',container:ManagedContainer){
     if(!window.easyopen||busy)return;setBusy(true);setNotice('');
-    try{const result=await window.easyopen.containerAction(action,container.name);setNotice(result.message);setContainers(await window.easyopen.containers());}
+    try{
+      const result=await window.easyopen.containerAction(action,container.name);
+      setNotice(result.message);
+      setContainers(await window.easyopen.containers());
+      if(container.name==='easyopen-jellyfin')await refreshJellyfin();
+    }
     catch(error){setNotice(error instanceof Error?error.message:'컨테이너 작업을 완료하지 못했습니다.');}
     finally{setBusy(false);}
   }
@@ -303,7 +325,7 @@ export default function App(){
   const runtimePlatformSupported=connected&&['win32','darwin'].includes(machine?.platform??'');
   const runtimeRequired=Boolean(runtimePlatformSupported&&(!runtime||!runtime.dockerInstalled||!runtime.dockerRunning||(machine?.platform==='win32'&&!runtime.wslInstalled)));
   const runtimeStatusText=runtimeChecking?'Container Engine 확인 중…':!runtime?'아직 상태를 확인하지 못했습니다.':!runtime.dockerInstalled?'Docker Desktop을 찾지 못했습니다.':!runtime.dockerRunning?'Docker Desktop 설치됨 · Engine 실행 필요':`실행 중 · ${runtime.dockerVersion??'버전 확인됨'}`;
-  const runtimeSetup=<section className="runtime-card"><span className="runtime-logo"><Package size={30}/></span><span className="micro-label">EASYOPEN RUNTIME</span><h2>컨테이너 실행 환경을 준비할게요</h2><p>Jellyfin 같은 컨테이너 앱을 설치하고 실행하려면 Docker Desktop의 Container Engine이 필요해요.</p>
+  const runtimeSetup=<section className="runtime-card"><span className="runtime-logo"><Package size={30}/></span><span className="micro-label">EASYOPEN RUNTIME</span><h2>컨테이너 실행 환경을 준비할게요</h2><p>기존 컨테이너를 관리하거나 컨테이너 방식의 앱을 실행하려면 Docker Desktop의 Container Engine이 필요해요.</p>
     {catalogOffline&&<div className="context-note" role="status"><Info size={17}/><span>온라인 프로그램 정보를 확인하지 못해 앱에 포함된 안내를 표시합니다.</span></div>}
         {notice&&<div className="alert-inline" role="status"><CircleAlert size={17}/><span>{notice}</span></div>}
     <div className="runtime-steps">{machine?.platform==='win32'&&<article className={runtime?.wslInstalled?'is-ready':''}><span>{runtime?.wslInstalled?<Check size={18}/>:<span>1</span>}</span><div><strong>WSL2</strong><p>{runtime?.wslInstalled?'설치됨':'Windows 기능 설치와 재부팅이 필요할 수 있어요.'}</p></div>{!runtime?.wslInstalled&&<button onClick={()=>void prepareRuntime('install-wsl')} disabled={runtimeBusy}>설치</button>}</article>}
@@ -372,7 +394,7 @@ export default function App(){
     {selected&&<AccessibleDialog label={selected.name+' 상세 정보'} className="detail-dialog" onDismiss={()=>setSelected(null)}><aside className="detail-panel">
       <div className="panel-top"><span>프로그램 정보</span><button className="icon-button" aria-label="상세 창 닫기" onClick={()=>setSelected(null)}><X size={19}/></button></div>
       <div className="panel-scroll"><div className="detail-hero"><AppIcon app={selected} size="lg"/><div><span className="detail-category">{selected.category} · 공식 오픈소스</span><h2>{selected.name}</h2><p>{selected.summary}</p></div></div>
-        <div className="detail-status"><StateTag state={status[selected.id]??'unknown'} connected={connected} managed={managedApps.includes(selected.id)}/><span>{canTryWinget(selected)?'Windows WinGet 시험 연동':'공식 설치 안내 제공'}</span></div>
+        <div className="detail-status"><StateTag state={status[selected.id]??'unknown'} connected={connected} managed={managedApps.includes(selected.id)}/><span>{selected.id==='jellyfin'?'로컬 서버 연결':canTryWinget(selected)?'Windows WinGet 시험 연동':'공식 설치 안내 제공'}</span></div>
         <div className="panel-buttons"><button className="primary-button" onClick={()=>actOn(selected)}>{selected.id==='cosyvoice'&&nativeWindows?(cosyvoiceContainer?.updateAvailable?'CosyVoice 업데이트':containers.some(c=>c.name==='easyopen-cosyvoice'&&c.state==='running')?'EasyOpen에서 열기':containers.some(c=>c.name==='easyopen-cosyvoice')?'Runtime에서 관리':cosyvoiceContainer?.available?'설치':'이미지 준비 중'):(primaryLabelFor(selected)??getActionLabel(selected,status[selected.id]??'unknown',Boolean(nativeWindows)))}<ArrowUpRight size={16}/></button><button className={`save-button ${favorites.includes(selected.id)?'is-saved':''}`} onClick={()=>saveApp(selected)} title="보관함에 저장"><FolderHeart size={18}/>{favorites.includes(selected.id)?'저장됨':'보관함 저장'}</button></div>
         {nativeWindows&&canTryWinget(selected)&&<div className="caution"><CircleAlert size={17}/><span>{status[selected.id]==='installed'&&!managedApps.includes(selected.id)?'이 앱은 EasyOpen으로 설치하지 않았습니다. 계속하면 기존 앱을 WinGet으로 업데이트합니다.':'WinGet 설치·업데이트는 Windows 실기기에서 검증되지 않은 베타 기능이에요. 실행 전 작업 내용을 확인해 주세요.'}</span></div>}
         <div className="detail-section"><h3>설치 전 확인</h3><p>{selected.requirements}</p></div>
@@ -383,17 +405,39 @@ export default function App(){
           />
         )}
         {selected.id!=='jellyfin'&&<div className="detail-section"><h3>첫 사용 가이드</h3><p>{selected.guide}</p></div>}
-        {selected.id==='jellyfin'&&<div className="detail-section jellyfin-guide"><div className="guide-heading"><span>처음부터 차근차근</span><h3>Jellyfin 시작 가이드</h3><p>어려운 설정은 뒤로 미루고, 아래 순서대로 한 단계씩 진행하세요.</p></div><ol>{desktopJellyfinGuide(machine?.platform??'unknown').map((step,index)=><li key={step.title}><span>{index+1}</span><div><strong>{step.title}</strong><p>{step.body}</p></div></li>)}</ol><div className="guide-trust"><ShieldCheck size={17}/><p>EasyOpen은 Jellyfin 관리자 비밀번호와 영상 파일을 수집하지 않습니다.</p></div></div>}
+        {selected.id==='jellyfin'&&<div className="detail-section jellyfin-guide"><div className="guide-heading"><span>처음부터 차근차근</span><h3>Jellyfin 시작 가이드</h3><p>어려운 설정은 뒤로 미루고, 아래 순서대로 한 단계씩 진행하세요.</p></div><ol>{desktopJellyfinGuide.map((step,index)=><li key={step.title}><span>{index+1}</span><div><strong>{step.title}</strong><p>{step.body}</p></div></li>)}</ol><div className="guide-trust"><ShieldCheck size={17}/><p>EasyOpen은 Jellyfin 관리자 비밀번호와 영상 파일을 수집하지 않습니다.</p></div></div>}
         {selected.id==='cosyvoice'&&<div className="detail-section"><h3>이 PC의 CosyVoice 준비 상태</h3>{cosyvoiceReadiness?<><p>{cosyvoiceReadiness.supported?'1차 설치 조건을 확인했습니다. Windows 실기기 검증 전인 시험 기능입니다.':'아직 1차 설치 조건을 모두 확인하지 못했습니다.'}</p><dl className="definition-list">{cosyvoiceReadiness.checks.map(check=><div key={check.id}><dt>{check.ok?'확인':'확인 필요'} · {check.label}</dt><dd>{check.detail}</dd></div>)}</dl><p>{cosyvoiceContainer?.message}</p><p><small>후보 기준: 공식 GitHub CosyVoice commit {cosyvoiceReadiness.candidate.commit.slice(0,7)} · 모델 원본 승인 전</small></p></>:<p>Electron 앱에서 PC 상태를 확인해 주세요.</p>}</div>}
-        {selected.id==='jellyfin'&&['darwin','win32'].includes(machine?.platform??'')&&<><div className="detail-section"><h3>이 PC의 Jellyfin 상태</h3><p>{jellyfin?.message??'Jellyfin 사용 상태를 확인하고 있습니다.'}</p><dl className="definition-list"><div><dt>사용 준비</dt><dd>{jellyfin?.installed?'완료':'필요'}</dd></div><div><dt>로컬 서버</dt><dd>{jellyfin?.running?'127.0.0.1:8096 응답 확인':'응답 없음'}</dd></div></dl></div><div className="detail-section"><h3>미디어 폴더</h3><p>EasyOpen은 폴더를 선택만 하며 파일을 수정하거나 삭제하지 않습니다. 선택 후 Jellyfin 설정 화면에서 라이브러리에 추가하세요.</p><button className="link-button" onClick={()=>void selectJellyfinMedia()}>폴더 선택 <HardDrive size={15}/></button>{jellyfinMediaFolder&&<p className="selected-path">{jellyfinMediaFolder}</p>}</div><div className="detail-section"><h3>휴대폰 연결</h3>{jellyfinLanUrl?<div className="jellyfin-connect"><img src={jellyfinQr??undefined} alt="Jellyfin LAN 서버 주소 QR 코드"/><div><code>{jellyfinLanUrl}</code><p>같은 Wi-Fi의 EasyOpen 모바일에서 이 서버를 등록하세요. QR에는 계정이나 인증 토큰이 들어 있지 않습니다.</p><button className="link-button" onClick={()=>void copyJellyfinAddress()}>주소 복사</button></div></div>:<p>사설 LAN 주소를 찾지 못했습니다. Wi-Fi 연결을 확인해 주세요.</p>}</div></>}
+        {selected.id==='jellyfin'&&<div className="detail-section">
+          <h3>Jellyfin 호스팅</h3>
+          <p>EasyOpen이 배정한 개인 서버를 열어요.</p>
+          <button className="save-button" onClick={()=>void openHostedJellyfin()} disabled={hostingBusy}>
+            {hostingBusy?'서버 확인 중':'내 호스팅 서버 열기'}
+          </button>
+          {hostingNotice&&<p role="status">{hostingNotice}</p>}
+        </div>}
+        {selected.id==='jellyfin'&&runtimePlatformSupported&&<>
+          <div className="detail-section">
+            <h3>이 컴퓨터의 Jellyfin 상태</h3>
+            <p>{jellyfin?.message??'Jellyfin 서버를 확인하고 있어요.'}</p>
+            {jellyfin&&!jellyfin.installed&&<p>새 서버 설치는 공식 패키지 검증 중이에요.</p>}
+          </div>
+          <div className="detail-section">
+            <h3>휴대폰 연결</h3>
+            {jellyfin?.running&&jellyfinLanUrl?<div className="jellyfin-connect">
+              {jellyfinQr&&<img src={jellyfinQr} alt="Jellyfin 서버 주소 QR 코드"/>}
+              <div><code>{jellyfinLanUrl}</code><p>같은 네트워크의 모바일 EasyOpen에서 이 주소를 등록하세요.</p>
+                <button className="link-button" onClick={()=>void copyJellyfinAddress()}>주소 복사</button></div>
+            </div>:<p>{jellyfin?.running?'이 네트워크에서 접속할 수 있는 Jellyfin 주소를 확인하지 못했어요.':'서버를 실행하면 모바일 연결 주소를 확인할 수 있어요.'}</p>}
+          </div>
+        </>}
         <div className="detail-section"><h3>프로젝트 정보</h3><dl className="definition-list"><div><dt>라이선스</dt><dd>{selected.license}</dd></div><div><dt>지원 운영체제</dt><dd>{selected.os.join(', ')}</dd></div><div><dt>설치 검증</dt><dd>{selected.install[targetPlatform]?.validated?'해당 명세에서 검증됨':'실기기 검증 전'}</dd></div></dl><button className="link-button" onClick={()=>void openOfficial(selected)}>공식 사이트 열기 <ExternalLink size={15}/></button></div>
         <button className="advanced-button" aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}><Settings2 size={17}/> 고급 정보 및 관리 <ChevronDown size={17} className={advanced?'rotated':''}/></button>
-        {advanced&&<div className="advanced-content"><dl className="definition-list"><div><dt>설치 방식</dt><dd>{selected.install[targetPlatform]?.method==='winget'?'WinGet (시험)':'공식 사이트 안내'}</dd></div><div><dt>패키지 ID</dt><dd><code>{selected.install[targetPlatform]?.packageId??'미등록'}</code></dd></div><div><dt>GPU 진단</dt><dd>{machine?.gpu??'미구현'}</dd></div><div><dt>메모리</dt><dd>{machine?`${machine.totalMemoryGb} GB`:'기기 확인 전'}</dd></div></dl>{nativeWindows&&canTryWinget(selected)&&<button className="remove-button" onClick={()=>setConfirm({app:selected,kind:'remove'})}>프로그램 제거 시도</button>}{nativeWindows&&selected.id==='jellyfin'&&jellyfin?.installed&&<button className="remove-button" onClick={()=>void manageJellyfin('forget')}>더 이상 사용하지 않기</button>}</div>}
+        {advanced&&<div className="advanced-content"><dl className="definition-list"><div><dt>설치 방식</dt><dd>{selected.id==='jellyfin'?'실행 중인 로컬 서버 연결':selected.install[targetPlatform]?.method==='winget'?'WinGet (시험)':'공식 사이트 안내'}</dd></div><div><dt>패키지 ID</dt><dd><code>{selected.install[targetPlatform]?.packageId??'미등록'}</code></dd></div><div><dt>GPU 진단</dt><dd>{machine?.gpu??'미구현'}</dd></div><div><dt>메모리</dt><dd>{machine?`${machine.totalMemoryGb} GB`:'기기 확인 전'}</dd></div></dl>{nativeWindows&&canTryWinget(selected)&&<button className="remove-button" onClick={()=>setConfirm({app:selected,kind:'remove'})}>프로그램 제거 시도</button>}{runtimePlatformSupported&&selected.id==='jellyfin'&&<button className="link-button" onClick={()=>changePage('runtime')}>기존 Docker 서버 관리</button>}</div>}
         {log&&<div className="detail-section"><h3>작업 로그</h3><pre className="log-view">{log.slice(-4000)}</pre></div>}
       </div>
     </aside></AccessibleDialog>}
 
     {confirm&&<AccessibleDialog label="설치 관리 작업 확인" className="confirmation-dialog" alert onDismiss={()=>setConfirm(null)}><section className="confirm-modal"><span className="modal-icon"><ShieldCheck size={25}/></span><h2>{confirm.app.name} {operations[confirm.kind]} 시도</h2><p>Windows WinGet에서 해당 작업을 실행해요. 이 기능은 아직 Windows 실기기에서 검증되지 않은 시험 기능입니다.</p><dl className="definition-list"><div><dt>패키지</dt><dd><code>{confirm.app.install.windows?.packageId}</code></dd></div><div><dt>작업</dt><dd>{operations[confirm.kind]}</dd></div></dl>{confirm.kind==='remove'&&<div className="caution"><CircleAlert size={17}/> 기존 앱의 데이터와 설정에 영향을 줄 수 있으니 백업을 확인해 주세요.</div>}<div className="modal-actions"><button className="save-button" onClick={()=>setConfirm(null)}>취소</button><button className="primary-button" onClick={()=>void confirmAction()}>{operations[confirm.kind]} 진행</button></div></section></AccessibleDialog>}
-    {busy&&<div className="work-status" role="status"><LoaderCircle size={17} className="spinning"/> {jellyfinProgress?.message??'프로그램 작업 진행 중 · 결과를 확인하는 동안 기다려 주세요.'}</div>}
+    {busy&&<div className="work-status" role="status"><LoaderCircle size={17} className="spinning"/> 프로그램 작업 진행 중 · 결과를 확인하는 동안 기다려 주세요.</div>}
   </div>;
 }

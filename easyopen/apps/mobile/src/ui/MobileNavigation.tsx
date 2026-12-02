@@ -6,8 +6,8 @@ import {styles} from '../ui/styles';
 const navItems: {id: MobilePage; name: string; glyph: string}[] = [
   {id:'home', name:'홈', glyph:'⌂'},
   {id:'discover', name:'찾기', glyph:'◇'},
-  {id:'servers', name:'내 PC', glyph:'▣'},
-  {id:'info', name:'설정', glyph:'⚙'},
+  {id:'servers', name:'연결', glyph:'▣'},
+  {id:'info', name:'설정', glyph:'⚙︎'},
 ];
 
 export function MobileNavigation({page,onNavigate}:{page:MobilePage;onNavigate:(page:MobilePage)=>void}){

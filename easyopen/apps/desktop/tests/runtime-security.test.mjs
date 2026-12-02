@@ -45,3 +45,21 @@ test('server-rendered React apps use patched Next and React releases', () => {
   assert.equal(admin.dependencies.react, '19.3.1');
   assert.equal(admin.dependencies['react-dom'], '19.3.1');
 });
+
+test('EasyOpen lockfiles exclude versions affected by the Windows cross-spawn advisory', () => {
+  const lockfiles = [
+    '../package-lock.json',
+    '../../mobile/package-lock.json',
+    '../../server/package-lock.json',
+  ];
+  for (const lockfile of lockfiles) {
+    const { packages } = packageJson(lockfile);
+    for (const [path, { version }] of Object.entries(packages)) {
+      if (!/(^|\/)node_modules\/cross-spawn$/.test(path)) continue;
+
+      const [major, minor, patch] = version.split('.').map(Number);
+      const patched = major > 7 || (major === 7 && minor >= 1) || (major === 6 && (minor > 0 || patch >= 7));
+      assert.ok(Number.isInteger(patch) && patched, `GHSA-ghv9-86vm-4v8m: ${lockfile} pins ${path} at ${version}`);
+    }
+  }
+});

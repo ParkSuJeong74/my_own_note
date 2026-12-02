@@ -56,6 +56,7 @@ test('Runtime은 일반 앱 진입을 막지 않고 컨테이너 앱에서만 �
   const missing={wslInstalled:false,dockerInstalled:false,dockerRunning:false};
   assert.equal(needsContainerRuntime('obs',missing),false);
   assert.equal(needsContainerRuntime('cosyvoice',missing),true);
-  assert.equal(needsContainerRuntime('jellyfin',missing),true);
+  assert.equal(needsContainerRuntime('jellyfin',missing),false);
+  assert.equal(needsContainerRuntime('jellyfin',null),false);
   assert.equal(needsContainerRuntime('cosyvoice',{wslInstalled:true,dockerInstalled:true,dockerRunning:true}),false);
 });

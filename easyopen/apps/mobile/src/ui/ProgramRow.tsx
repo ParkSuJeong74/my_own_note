@@ -8,7 +8,7 @@ function iconKind(app: MobileApp): IconName {
   if (app.category.includes('파일')) return 'file';
   if (app.category.includes('영상')) return 'video';
   if (app.category.includes('지도')) return 'map';
-  if (app.category.includes('학습')) return 'study';
+  if (app.category.includes('학습') || app.category.includes('문서')) return 'study';
   return 'tool';
 }
 const glyphs: Record<IconName, string> = {file:'↔', video:'▶', map:'⌖', study:'▤', tool:'◇'};
@@ -23,10 +23,19 @@ export function Badge({children, soft = false}:{children:React.ReactNode;soft?:b
   return <View style={[styles.badge,soft&&styles.badgeSoft]}><Text style={[styles.badgeText,soft&&styles.badgeTextSoft]}>{children}</Text></View>;
 }
 
-export function AppRow({app, connected = false, onOpen}:{app:MobileApp;connected?:boolean;onOpen:()=>void}) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${app.name} 상세 보기`} onPress={onOpen} style={({pressed})=>[styles.appRow,pressed&&styles.pressed]}>
-    <View style={styles.programCardHeading}><AppIcon app={app}/><View style={styles.rowBody}><Text style={styles.rowTitle}>{app.name}</Text><Text style={styles.rowCategory}>{app.category}</Text></View><Badge soft>{connected?'PC 등록됨':'오픈소스'}</Badge></View>
-    <Text style={styles.rowSummary}>{app.summary}</Text>
-    <View style={styles.programCardFooter}><Text style={styles.rowSaved}>{connected?'내 PC에 연결해서 이용':'사용 방법과 지원 환경 확인'}</Text><Text style={styles.programCardAction}>살펴보기  →</Text></View>
+type AppRowProps = {app: MobileApp; requiresServer?: boolean; connected?: boolean; onOpen: () => void};
+
+export function AppRow({app, requiresServer = false, connected = false, onOpen}: AppRowProps) {
+  const usage = requiresServer ? (connected ? '서버 주소 저장됨' : '서버 연결 필요') : 'EasyOpen에서 열기';
+  const action = requiresServer ? '상세 보기' : '열기';
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${app.name} ${action}`} accessibilityHint={usage}
+    onPress={onOpen} style={({pressed}) => [styles.appRow, pressed && styles.pressed]}>
+    <AppIcon app={app}/>
+    <View style={styles.rowBody}>
+      <Text style={styles.rowTitle}>{app.name}</Text>
+      <Text style={styles.rowSummary}>{app.summary}</Text>
+      <Text style={styles.rowUsage}>{usage}</Text>
+    </View>
+    <Text accessible={false} importantForAccessibility="no" style={styles.chevron}>›</Text>
   </Pressable>;
 }

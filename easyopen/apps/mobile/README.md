@@ -1,6 +1,6 @@
-# EasyOpen Android (Galaxy discovery MVP)
+# EasyOpen Mobile
 
-React Native + Expo 기반 Android용 초기 앱입니다. 데스크톱과 **같은 원본 카탈로그 JSON**을 사용합니다.
+React Native와 Expo 기반의 Android·iOS 앱입니다. 데스크톱과 **같은 원본 카탈로그 JSON**을 사용합니다.
 현재 Expo SDK 58과 React Native 0.88을 사용하며, 스토어의 Expo Go SDK 58에서 실행합니다.
 
 ## 로컬 실행
@@ -15,7 +15,7 @@ npm run build
 npm start
 ```
 
-Android 기기의 Expo Go로 QR 코드를 스캔해 확인할 수 있습니다. 네이티브 자체 설치 관리자 기능을 추가할 때는 Expo 개발 빌드/네이티브 모듈 또는 bare workflow가 필요합니다.
+Expo Go에서 QR 코드를 스캔해 화면을 확인할 수 있습니다. 오프라인 실행과 시스템 폴더 선택기는 Android 또는 iOS 앱의 설치 빌드에서 확인합니다.
 
 `npm audit --omit=dev`에는 Expo의 빌드 fingerprint 경로에서 사용하는 `minimatch 10.2.6`의
 중간 위험 DoS 경고 3건이 남아 있습니다. High/Critical은 없으며 설치된 Android 앱의 런타임 기능이
@@ -23,9 +23,13 @@ Android 기기의 Expo Go로 QR 코드를 스캔해 확인할 수 있습니다. 
 적용하지 않습니다. Expo가 호환되는 수정 버전을 제공할 때 다시 올리고, 그 전에는 workflow를 신뢰된
 저장소 코드와 수동 실행으로만 사용합니다.
 
+Windows 빌드 도구의 간접 의존성인 `cross-spawn`은 `7.1.2`로 잠급니다. [수정 버전과 보안 권고](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
+
 ## GitHub Releases APK와 Play Console AAB
 
 통합 GitHub Actions 워크플로는 Expo prebuild 후 Android APK·Google Play용 AAB와 Desktop 패키지를 만듭니다.
+Android 패키징은 `npm ci`로 설치한 Expo 의존성의 호환성을 검증한 뒤 서명 자격 증명 조회와 prebuild를 진행합니다.
+로컬에서는 `npx --no-install expo install --check`로 같은 검사를 실행합니다. Expo 또는 네이티브 모듈 변경은 새 APK·AAB·IPA로 검증합니다.
 기본 `publish=false`는 Android debug key로 서명한 개인 실기기용 APK와 Desktop 후보 및 `SHA256SUMS.txt`를 Actions 검증 아티팩트로만 남기며 태그나
 GitHub Release를 만들지 않습니다. `master`에서 `publish=true`를 명시한 경우에만 같은 파일을
 공개 prerelease에 첨부하고 태그를 만들며, 이때만 Doppler `mano/prd`에 다음 값이 모두 필요합니다.
@@ -73,33 +77,52 @@ Google Play에서 설치한 EasyOpen을 열면 Play가 제공하는 새 버전�
 
 ## Jellyfin LAN 서버 연결 베타
 
-- 같은 Wi-Fi의 사설 IPv4 또는 `.local` 호스트를 수동 등록하고 여러 Windows·Mac 서버를 구분합니다.
+- 같은 네트워크의 PC나 NAS에 실행 중인 Jellyfin을 사설 IPv4 또는 `.local` 주소로 등록합니다. 연결에는 HTTP 포트 8096을 사용합니다.
 - 기본 서버 선택, 온라인 상태 확인, 연결 정보의 기기 저장을 제공합니다.
 - 등록 삭제는 모바일 연결 정보만 삭제하며 PC의 Jellyfin·라이브러리·미디어를 변경하지 않습니다.
 - 온라인 상태를 다시 확인한 서버는 EasyOpen 내부 Jellyfin Web UI에서 로그인·탐색·재생할 수 있습니다. 최상위 화면 이동은 등록한 서버의 같은 origin으로 제한합니다.
 - 자동 탐색과 Desktop 승인 코드/QR은 아직 미구현이며 내부 영상 재생은 Android 실기기 검증 전입니다.
 
-## 제공/미제공
+운영자가 배정한 개인 Jellyfin은 상세 화면의 `내 호스팅 서버 열기`에서 엽니다. 미리 EasyOpen 계정을 연결하면 서버 배정을 조회합니다. 배정된 HTTPS 주소에서 Jellyfin 로그인과 재생을 진행합니다.
 
-- 구현: 앱 탐색·검색·카테고리·상세 사양·한국어 가이드·공식 Play 스토어/공식 출처 열기·보관함(현재 세션 저장).
-- 미구현: 다른 앱 설치 상태 조회, 자동 업데이트/삭제, 직접 APK 파일 설치, 서명 검증, 로그인·결제·구독. 이를 구현했다고 표시하지 않습니다.
-- iOS 실기기 설치는 개발 서명이 필요하며 실기기 실행 검증은 별도로 합니다.
+## Klecks 오프라인 그림 편집기
 
-## Android 설치 관리자 다음 단계
+- 홈이나 찾기에서 `Klecks`를 열어 그림을 그립니다. 도구 패널은 휴대폰 화면에서 접힌 상태로 시작합니다. 도구 버튼으로 브러시·레이어 편집과 도움말을 열 수 있습니다.
+- `PNG 저장`으로 시스템 폴더 선택기를 엽니다. 취소하거나 쓰기에 실패하면 편집을 계속할 수 있습니다. 편집기를 닫을 때 마지막 저장 이후의 변경사항이 있으면 확인합니다. 편집 중인 그림은 화면에 머무르는 동안 유지합니다.
+- EasyOpen 앱에 포함되는 것은 bitbof의 [Klecks Embed 원본 소스](https://github.com/bitbof/klecks/tree/b86ba7d0edb2c48ad21ca58aae4775fccf329632)를 로컬 용도로 빌드한 파일입니다. 작품 저장·도움말을 앱 내 동작으로 연결했습니다. 프로그램은 MIT이고 글꼴·의존성의 고지는 설정에서 확인할 수 있습니다. 배포 권한이 빠진 원본 로고는 번들에서 제외합니다.
+- 네이티브 빌드는 앱 자산에서 번들을 읽습니다. 편집기는 외부 네트워크 요청과 페이지 이동을 차단합니다. 앱의 카탈로그 갱신이 실패해도 그림을 그리고 내보낼 수 있습니다. 휴대폰 실기기까지 검증되기 전에는 카탈로그의 `validated`를 `false`로 둡니다.
 
-설치 상태 감지와 APK 직접 다운로드/설치를 제공하려면 Android PackageManager, PackageInstaller, 설치 출처별 서명 및 패키지명 검증, 승인 UI, 스토어 정책 검토가 먼저 필요합니다. Play와 Galaxy Store 정책에 따라 앱의 배포 채널을 결정해야 합니다. 현재는 공식 스토어 경로를 따릅니다.
+### 고정 원본으로 번들 다시 만들기
+
+```bash
+klecks_checkout=/path/to/klecks
+git clone https://github.com/bitbof/klecks.git "$klecks_checkout"
+git -C "$klecks_checkout" checkout --detach b86ba7d0edb2c48ad21ca58aae4775fccf329632
+npm --prefix "$klecks_checkout" ci
+npm --prefix "$klecks_checkout" run icon:build
+npm --prefix "$klecks_checkout" run lang:build
+npm run bundle:klecks -- "$klecks_checkout"
+npm test
+```
+
+`assets/opensource/klecks.html`과 `klecks.json`이 함께 생성됩니다. 일반 EasyOpen 빌드는 이 자산을 사용합니다.
+
+## 프로그램과 계정
+
+- Jellyfin은 서버 연결이 필요한 영역에 표시합니다. 주소는 `연결` 탭에서 저장하고 재생은 EasyOpen 안에서 진행합니다.
+- 설정에서 브라우저를 통한 EasyOpen 계정 연결을 지원합니다. 운영 계정 연결·재시작·로그아웃은 실기기에서 확인합니다.
 
 ## 공유 카탈로그
 
 `../catalog/apps.json`만 수정합니다. 앱은 시작할 때
 `https://catalog.easy-open.mano.io.kr/v1/apps.json`을 조회하고 실패하거나 응답이 유효하지 않으면
-`src/catalog.generated.json`을 사용합니다. `npm run sync:catalog`는 이 내장 fallback을 생성합니다.
+`src/catalog.generated.json`을 사용합니다. 모바일 공개 항목은 EasyOpen 안의 실행 경로와 프로그램의 공식 소스가 있어야 합니다. 원격 응답은 Jellyfin의 이름·설명·카테고리를 갱신할 수 있습니다. Klecks의 공식 이름과 출처, 각 프로그램의 실행 방식은 앱 번들에 고정합니다. `npm run sync:catalog`는 이 내장 목록을 생성합니다.
 
 ## 화면 디자인 검증
 
-공통 토큰은 `../../packages/design-tokens`, 화면 조합은 `src/screens/HomeScreen.tsx`, 카드·내비게이션·계정 표현은 `src/ui`에서 관리합니다. 기기 등록/보안 저장소/실제 연결은 기존 앱 로직을 사용합니다.
+공통 토큰은 `../../packages/design-tokens`, 화면 조합은 `src/screens/HomeScreen.tsx`, 카드·내비게이션·계정 표현은 `src/ui`에서 관리합니다. 홈은 휴대폰에서 바로 쓰는 프로그램을 서버 연결 영역 위에 표시합니다.
 
-`npm run build:preview`는 같은 React Native 컴포넌트를 React Native Web으로 빌드합니다. 운영 웹 배포용이 아니며 브라우저 미리보기에서 native 계정 저장·PC 재생을 지원한다고 표시하지 않습니다. 빌드 뒤 `node ../../scripts/verify-mobile-design.mjs`로 320/390/768px 화면, 큰 글자, 홈/PC/찾기/설정/상세를 확인합니다. `apps/web`의 Playwright와 Chromium 설치가 필요합니다. 캡처 경로는 `EASYOPEN_SCREENSHOT_DIR`로 지정하며 원격 catalog 요청은 검증에서 차단합니다. Android/iOS native UI·TalkBack/VoiceOver·키보드/저장소/재생은 별도 실기기 QA입니다.
+`npm run build:preview`는 같은 React Native 컴포넌트를 브라우저 검증용으로 빌드합니다. 빌드 뒤 `node ../../scripts/verify-mobile-design.mjs`로 320/390/768px 화면, 200% 글자, 홈·찾기·설정·Jellyfin 연결과 Klecks의 그리기·실행 취소·PNG 저장을 확인합니다. `apps/web`의 Playwright와 Chromium 설치가 필요합니다. 캡처와 샘플 PNG 경로는 `EASYOPEN_SCREENSHOT_DIR`로 지정합니다. 원격 카탈로그는 이전 응답 fixture 또는 실패로 재현합니다. 시스템 폴더 선택과 권한, TalkBack·VoiceOver는 설치 빌드에서 확인합니다.
 
 ## App updates
 

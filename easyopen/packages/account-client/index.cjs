@@ -1,4 +1,24 @@
 const ORIGIN='https://easyopen-api.mano.io.kr';
+const hostingHostname=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.jellyfin\.mano\.io\.kr$/;
+
+function hostedJellyfinOrigin(value){
+  if(typeof value!=='string')return null;
+  try{
+    const url=new URL(value);
+    if(url.protocol!=='https:'||url.port||!hostingHostname.test(url.hostname))return null;
+    return value===url.origin||value===url.origin+'/'?url.origin:null;
+  }catch{return null;}
+}
+
+function isHostedJellyfinNavigation(origin,target){
+  const allowed=hostedJellyfinOrigin(origin);
+  if(!allowed)return false;
+  try{
+    const url=new URL(target);
+    return url.protocol==='https:'&&url.origin===allowed&&!url.username&&!url.password;
+  }catch{return false;}
+}
+
 class AccountClient{
   constructor(storage,platform,fetcher=fetch){this.storage=storage;this.platform=platform;this.fetcher=fetcher;this.pending=null;this.queue=Promise.resolve();this.state={status:'signed-out',email:null,entitlements:[],userCode:null,message:'앱 계정을 연결할 수 있습니다.'};}
   run(work){const result=this.queue.then(work);this.queue=result.catch(()=>{});return result;}
@@ -32,6 +52,24 @@ class AccountClient{
     }catch(error){this.state={...this.state,status:this.pending?'pending':'error',entitlements:[],message:error instanceof Error?error.message:'계정 연결을 확인하지 못했습니다.'};}
     return this.snapshot();
   });}
+  hostedJellyfin(){return this.run(async()=>{
+    try{
+      const token=await this.storage.get();
+      if(!token)return {status:'signed-out',message:'설정에서 EasyOpen 계정을 연결해 주세요.'};
+      const response=await this.fetcher(ORIGIN+'/v1/auth/device/jellyfin-hosting',{
+        headers:{authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),
+      });
+      if(response.status===401)return {status:'signed-out',message:'설정에서 EasyOpen 계정을 다시 연결해 주세요.'};
+      if(response.status===404)return {status:'unavailable',message:'이 기기에서 호스팅 연결을 준비 중이에요.'};
+      if(response.ok){
+        const body=await response.json();
+        if(body?.url===null)return {status:'unassigned',message:'이 계정에 배정된 Jellyfin 서버가 없어요.'};
+        const origin=hostedJellyfinOrigin(body?.url);
+        if(origin)return {status:'ready',origin};
+      }
+    }catch{/* A fresh account response is required to open a hosted server. */}
+    return {status:'unavailable',message:'호스팅 서버를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.'};
+  });}
   logout(){return this.run(async()=>{
     this.pending=null;let revoked=true;
     let token=null;try{token=await this.storage.get();}catch{revoked=false;}
@@ -40,4 +78,4 @@ class AccountClient{
     this.state={status:'signed-out',email:null,entitlements:[],userCode:null,message:revoked?'앱에서 로그아웃했습니다. 브라우저 로그인은 별도로 유지됩니다.':'이 기기에서 로그아웃했습니다. 서버에 연결하지 못해 서버 세션은 최대 7일간 남을 수 있습니다.'};return this.snapshot();
   });}
 }
-module.exports={AccountClient};
+module.exports={AccountClient,hostedJellyfinOrigin,isHostedJellyfinNavigation};

@@ -1,5 +1,35 @@
 [
   {
+    "id": "klecks",
+    "name": "Klecks",
+    "summary": "터치로 그림을 그리고 레이어를 편집해요.",
+    "category": "그림 · 이미지",
+    "kind": "mobile",
+    "os": [
+      "android",
+      "ios"
+    ],
+    "officialUrl": "https://klecks.org/",
+    "sourceUrl": "https://github.com/bitbof/klecks",
+    "license": "MIT (프로그램), 포함된 서체·구성요소는 원본 라이선스 고지 참조",
+    "licenseStatus": "review-required",
+    "requirements": "휴대폰의 EasyOpen. 그리기와 PNG 저장은 오프라인에서 사용할 수 있어요.",
+    "guide": "Klecks를 열어 그림을 그리고, 편집기의 저장 버튼으로 PNG를 저장하세요.",
+    "publication": {
+      "mobileLocal": true
+    },
+    "install": {
+      "android": {
+        "method": "bundled-open-source",
+        "validated": false
+      },
+      "ios": {
+        "method": "bundled-open-source",
+        "validated": false
+      }
+    }
+  },
+  {
     "id": "jellyfin",
     "name": "Jellyfin",
     "summary": "내 영상과 음악을 한곳에 정리하고 휴대폰에서도 감상할 수 있는 개인 미디어 프로그램이에요.",
@@ -15,20 +45,18 @@
     "sourceUrl": "https://github.com/jellyfin/jellyfin",
     "license": "GPL-2.0-only (서버, Web UI·구성요소별 별도 확인)",
     "licenseStatus": "review-required",
-    "requirements": "영상이 저장된 Windows 또는 Mac과 같은 Wi-Fi 연결이 필요해요. PC의 EasyOpen에서 Jellyfin을 먼저 실행해 주세요.",
-    "guide": "PC의 EasyOpen에서 Jellyfin을 실행한 뒤 표시된 연결 주소를 모바일 EasyOpen에 입력하세요. 현재는 같은 Wi-Fi 안에서 연결하는 기능을 테스트하고 있어요.",
+    "requirements": "미디어가 저장된 컴퓨터나 NAS 등에서 Jellyfin 서버가 실행 중이어야 해요.",
+    "guide": "데스크톱은 이 컴퓨터의 Jellyfin을 열고, 모바일은 같은 네트워크의 서버 주소를 등록해 EasyOpen 안에서 감상하세요.",
     "publication": {
       "mobile": true
     },
     "install": {
       "macos": {
-        "method": "managed-server",
-        "downloadUrl": "https://github.com/jellyfin/jellyfin-server-macos/releases",
+        "method": "connect-local-server",
         "validated": false
       },
       "windows": {
-        "method": "managed-server",
-        "downloadUrl": "https://github.com/jellyfin/jellyfin-server-windows/releases",
+        "method": "connect-local-server",
         "validated": false
       },
       "ios": {

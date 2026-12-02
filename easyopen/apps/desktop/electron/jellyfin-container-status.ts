@@ -1,5 +1,5 @@
 import {listManagedContainers, type ManagedContainerSummary} from './container-manager';
-import {JELLYFIN_LOCAL_URL} from './jellyfin';
+import {isJellyfinLocalServerRunning, JELLYFIN_LOCAL_URL} from './jellyfin';
 
 export type JellyfinContainerState = 'unknown' | 'missing' | 'stopped' | 'starting' | 'running';
 export type JellyfinContainerStatus = {
@@ -12,22 +12,7 @@ export type JellyfinContainerStatus = {
   message: string;
 };
 
-export async function probeJellyfin(fetcher: typeof fetch = fetch): Promise<boolean> {
-  try {
-    const response = await fetcher(JELLYFIN_LOCAL_URL + '/System/Info/Public', {
-      signal: AbortSignal.timeout(1500),
-      redirect: 'error',
-    });
-    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return false;
-    const value: unknown = await response.json();
-    if (!value || typeof value !== 'object') return false;
-    const info = value as Record<string, unknown>;
-    return typeof info.Id === 'string' && info.Id.length > 0 &&
-      typeof info.ServerName === 'string' && info.ServerName.length > 0;
-  } catch {
-    return false;
-  }
-}
+export const probeJellyfin = isJellyfinLocalServerRunning;
 
 export async function readJellyfinContainerStatus(
   list: () => Promise<ManagedContainerSummary[]> = listManagedContainers,
@@ -51,4 +36,23 @@ export async function readJellyfinContainerStatus(
     ...base, installed: true, running: healthy, state: healthy ? 'running' : 'starting',
     message: healthy ? 'Jellyfin 컨테이너와 내부 화면의 응답을 확인했습니다.' : '컨테이너는 실행 중이지만 Jellyfin이 아직 응답하지 않습니다. 잠시 후 다시 확인하거나 로그를 확인하세요.',
   };
+}
+
+export type DesktopJellyfinStatus = Omit<JellyfinContainerStatus, 'supported'> & {
+  supported: boolean;
+  source: 'local' | 'container' | null;
+};
+
+export async function readDesktopJellyfinStatus(
+  health = probeJellyfin,
+  readContainer = readJellyfinContainerStatus,
+): Promise<DesktopJellyfinStatus> {
+  if (await health()) {
+    return {supported:true, installed:true, running:true, state:'running', source:'local', appPath:null,
+      url:JELLYFIN_LOCAL_URL, message:'이 컴퓨터에서 실행 중인 Jellyfin을 열 수 있어요.'};
+  }
+
+  const legacy = await readContainer();
+  if (legacy.installed) return {...legacy, source:'container'};
+  return {...legacy, source:null, message:'이 컴퓨터에서 실행 중인 Jellyfin을 찾지 못했어요.'};
 }

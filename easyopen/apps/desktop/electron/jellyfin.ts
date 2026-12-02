@@ -1,6 +1,7 @@
 import {access} from 'node:fs/promises';
 import {posix} from 'node:path';
 import type {NetworkInterfaceInfo} from 'node:os';
+import {setTimeout as delay} from 'node:timers/promises';
 
 export const JELLYFIN_LOCAL_URL='http://127.0.0.1:8096';
 export const JELLYFIN_PORT=8096;
@@ -26,13 +27,28 @@ export async function findJellyfinMacApp(home:string,canAccess:(path:string)=>Pr
   return null;
 }
 
-export async function isJellyfinLocalServerRunning(request:typeof fetch=fetch):Promise<boolean>{
+export async function readJellyfinPublicInfo(url=JELLYFIN_LOCAL_URL,request:typeof fetch=fetch):Promise<{id:string}|null>{
   try{
-    const response=await request(`${JELLYFIN_LOCAL_URL}/System/Info/Public`,{signal:AbortSignal.timeout(2500),redirect:'error'});
-    if(!response.ok)return false;
+    const response=await request(`${url}/System/Info/Public`,{signal:AbortSignal.timeout(1500),redirect:'error'});
     const contentType=response.headers.get('content-type')??'';
-    return contentType.toLowerCase().includes('application/json');
-  }catch{return false;}
+    if(!response.ok||!contentType.toLowerCase().includes('application/json'))return null;
+    const info=await response.json() as {ProductName?:unknown;Id?:unknown;ServerName?:unknown}|null;
+    if(info?.ProductName!=='Jellyfin Server'||typeof info.Id!=='string'||!info.Id.trim()||
+      typeof info.ServerName!=='string'||!info.ServerName.trim())return null;
+    return {id:info.Id};
+  }catch{return null;}
+}
+
+export async function isJellyfinLocalServerRunning(request:typeof fetch=fetch):Promise<boolean>{
+  return Boolean(await readJellyfinPublicInfo(JELLYFIN_LOCAL_URL,request));
+}
+
+export async function waitForJellyfinReady(probe=()=>isJellyfinLocalServerRunning(),attempts=60,intervalMs=2000):Promise<boolean>{
+  for(let attempt=0;attempt<attempts;attempt++){
+    if(await probe())return true;
+    if(attempt+1<attempts)await delay(intervalMs);
+  }
+  return false;
 }
 
 export async function readJellyfinMacStatus(home:string,canAccess:(path:string)=>Promise<unknown>=access,request:typeof fetch=fetch):Promise<JellyfinMacStatus>{
@@ -52,7 +68,7 @@ export function isPrivateIpv4(address:string):boolean{
 
 export function selectLanIpv4(interfaces:NodeJS.Dict<NetworkInterfaceInfo[]>):string|null{
   const candidates=Object.entries(interfaces).flatMap(([name,entries])=>(entries??[]).map(entry=>({name,entry})))
-    .filter(({name,entry})=>/^(en|eth)/.test(name)&&entry.family==='IPv4'&&!entry.internal&&isPrivateIpv4(entry.address));
+    .filter(({name,entry})=>/^(en|eth|wi-?fi|wlan)/i.test(name)&&entry.family==='IPv4'&&!entry.internal&&isPrivateIpv4(entry.address));
   candidates.sort((left,right)=>{
     const rank=(name:string)=>name==='en0'?0:name==='en1'?1:/^(en|eth)/.test(name)?2:3;
     return rank(left.name)-rank(right.name)||left.name.localeCompare(right.name);
@@ -62,4 +78,10 @@ export function selectLanIpv4(interfaces:NodeJS.Dict<NetworkInterfaceInfo[]>):st
 
 export function jellyfinLanUrl(address:string|null):string|null{
   return address&&isPrivateIpv4(address)?`http://${address}:${JELLYFIN_PORT}`:null;
+}
+
+export async function verifiedJellyfinLanUrl(lanUrl:string|null,readInfo=readJellyfinPublicInfo):Promise<string|null>{
+  if(!lanUrl)return null;
+  const [local,lan]=await Promise.all([readInfo(JELLYFIN_LOCAL_URL),readInfo(lanUrl)]);
+  return local&&lan?.id===local.id?lanUrl:null;
 }

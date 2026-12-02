@@ -50,17 +50,16 @@ artifact에는 업데이트 권한 metadata를 넣지 않습니다. 매 릴리�
 
 - 한국어 탐색 UI, 카테고리·검색, 앱 상세·공식 링크·한국어 첫 사용 안내
 - 실행 중인 macOS·Windows에 맞춘 카탈로그 필터와 Jellyfin 사용 진입점
-- Windows x64 Jellyfin 12.4 고정 공식 ZIP의 HTTPS 출처·리다이렉트·SHA-256·압축 경로·필수 파일·Authenticode 검증, 원자적 전용 Runtime 준비와 셸 없는 관리 프로세스 시작. Windows 11 실기기 검증 전
-- macOS GitHub Releases 참고 링크, `/Applications/Jellyfin.app` 및 사용자 Applications의 기존 설치 감지, 앱 실행, `127.0.0.1:8096` JSON health 확인. 검증 실패 DMG 설치·격리 해제·임시 재서명은 제공하지 않음
-- Mac의 물리 네트워크 사설 IPv4를 이용한 LAN 주소·오프라인 QR·클립보드 복사와 읽기 전용 의도의 미디어 폴더 선택. 모바일 실기기 연결 검증 전
+- Windows·macOS에서 `127.0.0.1:8096`의 Jellyfin 공개 제품 정보를 확인하고, 실행 중인 서버의 Web UI를 EasyOpen 작업창에서 엽니다. Jellyfin의 라이브러리 설정에서 미디어 폴더를 추가합니다.
+- Jellyfin 상세의 `내 호스팅 서버 열기`는 연결한 계정의 배정을 확인하고, 준비된 HTTPS 서버를 EasyOpen 작업창에서 엽니다.
+- 사설 IPv4 주소에서 같은 Jellyfin 서버가 응답하면 모바일 연결 주소와 QR을 표시합니다. 클립보드 복사 전에도 서버를 확인합니다.
 - 내 컴퓨터 CPU/RAM·OS 정보와 CosyVoice용 NVIDIA GPU·저장 공간·Runtime 준비 진단
 - 정적 JSON 카탈로그를 패키징. 계정·백엔드·DB 없음
 - Windows에서 `LocalSend`, `OBS Studio`, `HandBrake`의 WinGet ID를 이용한 *시험* 설치·상태 조회·업데이트·제거 명령
 - 설치·업데이트·제거 전 확인 창, 개발용 로그 표시, 설치 작업 중 중복 실행 방지
-- WSL2·Docker Desktop 필수 준비 화면과 EasyOpen 라벨 컨테이너의 시작·중지·재시작·로그·제거
+- Docker 준비 상태는 Windows CosyVoice와 `실행 환경`에서 확인합니다. 실행 환경에서 기존 EasyOpen 컨테이너를 시작·중지·재시작하고 로그 조회와 제거를 할 수 있습니다. Jellyfin 컨테이너를 제거할 때 설정·캐시와 원본 미디어를 보존합니다.
 - CosyVoice 후보 이미지 정의, digest allowlist, loopback Web UI, 모델 volume, 설치·health check 어댑터. 준비된 UI는 외부 브라우저 대신 격리된 EasyOpen 작업창에서 열며, `resources/container-images.json`에 검증된 digest가 없으면 설치는 비활성화
-- Windows Jellyfin `더 이상 사용하지 않기` 시험 동작. 서버가 멈춘 상태에서 Runtime만 정리하고 설정·라이브러리·캐시·로그·원본 미디어는 보존
-- Jellyfin 안전한 `잠시 멈추기`·업데이트 복구·정량 다운로드 진행률·데이터 선택 삭제 **미구현**. 준비 단계 문구는 제공하며 Windows 프로세스 강제 종료는 DB 손상 위험 때문에 제공하지 않음
+- Jellyfin 네이티브 신규 설치는 공식 GitHub의 실행 패키지 확보, 해시와 플랫폼 서명 검사, Windows·macOS 설치 및 기동 검증을 거친 뒤 지원합니다.
 
 ## 신뢰 모델
 

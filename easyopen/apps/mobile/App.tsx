@@ -2,20 +2,24 @@ import {AppUpdatePanel} from './src/ui/AppUpdatePanel';
 import {AccountPanel} from './src/ui/AccountPanel';
 import {MobileNavigation} from './src/ui/MobileNavigation';
 import {HomeScreen} from './src/screens/HomeScreen';
-import React, {useEffect, useMemo, useState} from 'react';
+import {KlecksScreen} from './src/screens/KlecksScreen';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {isHostedJellyfinNavigation} from '@easyopen/account-client';
 import {Alert, Linking, Modal, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, TextInput, View} from 'react-native';
 import {StartupSplash} from './src/StartupSplash';
 import {WebView} from 'react-native-webview';
 import {styles} from './src/ui/styles';
 import {Badge, AppIcon, AppRow} from './src/ui/ProgramRow';
 import {jellyfinMobileGuide} from './src/jellyfin-guide';
+import {accountClient} from './src/account';
 import list from './src/catalog.generated.json';
 import {fetchRemoteCatalog, validateCatalog} from './src/catalog';
-import {filterMobileApps, getOfficialLink, managedMobileApps, mobileCategories, publicMobileApps, usesEasyOpenClient, type MobileApp, type MobilePage} from './src/mobile-view-model';
+import {filterMobileApps, managedMobileApps, mobileCategories, mobileLaunchMode, publicMobileApps, refreshMobileAppPresentation, type MobileApp, type MobilePage, type MobilePlatform} from './src/mobile-view-model';
 import {addServer, emptyServerRegistry, isAllowedJellyfinNavigation, jellyfinWebUrl, normalizeLanServerUrl, parseServerRegistry, removeServer, setDefaultServer, updateServerStatus, type SavedServer, type ServerRegistry} from './src/server-registry';
 
-const bundledCatalog = publicMobileApps(validateCatalog(list));
+const mobilePlatform: MobilePlatform = Platform.OS === 'ios' ? 'ios' : 'android';
+const bundledCatalog = publicMobileApps(validateCatalog(list), mobilePlatform);
 
 
 const SERVER_STORAGE_KEY='easyopen.jellyfin.servers.v1';
@@ -26,18 +30,26 @@ export default function App() {
   const [search,setSearch] = useState('');
   const [category,setCategory] = useState('전체');
   const [selected,setSelected] = useState<MobileApp | null>(null);
+  const [klecksOpen,setKlecksOpen] = useState(false);
   const [advanced,setAdvanced] = useState(false);
   const [searchFocus,setSearchFocus] = useState(false);
   const [registry,setRegistry] = useState<ServerRegistry>(emptyServerRegistry);
   const [serversLoaded,setServersLoaded] = useState(false);
-  const [serverName,setServerName] = useState('내 PC');
+  const [serverName,setServerName] = useState('Jellyfin');
   const [serverAddress,setServerAddress] = useState('');
   const [activeServer,setActiveServer] = useState<SavedServer|null>(null);
+  const [hostedJellyfin,setHostedJellyfin] = useState<string|null>(null);
+  const [hostingBusy,setHostingBusy] = useState(false);
+  const [hostingNotice,setHostingNotice] = useState('');
+  const hostingRequest=useRef(0);
+  const closeKlecks = useCallback(() => setKlecksOpen(false), []);
+  const jellyfinAddress=hostedJellyfin??activeServer?.url;
+  const jellyfinPage=hostedJellyfin?`${hostedJellyfin}/web/index.html`:activeServer&&jellyfinWebUrl(activeServer.url);
 
   useEffect(()=>{
     let active = true;
     void fetchRemoteCatalog()
-      .then(remote=>{const published=publicMobileApps(remote);if(active&&published.length)setApps(published);})
+      .then(remote=>{if(active)setApps(refreshMobileAppPresentation(bundledCatalog,remote,mobilePlatform));})
       .catch(()=>{});
     return ()=>{active=false;};
   },[]);
@@ -57,18 +69,19 @@ export default function App() {
     });
   },[registry,serversLoaded]);
 
-  const categories = useMemo(()=>mobileCategories(apps),[apps]);
-  const managedApps = useMemo(()=>managedMobileApps(apps,registry.servers.length>0),[apps,registry.servers.length]);
-  const visible = useMemo(()=>page==='saved'?managedApps:filterMobileApps(apps,search,category,[]),[apps,search,category,managedApps,page]);
-  const featured = apps;
-
+  const categories = useMemo(()=>mobileCategories(apps,mobilePlatform),[apps]);
+  const managedApps = useMemo(()=>managedMobileApps(apps,registry.servers.length>0,mobilePlatform),[apps,registry.servers.length]);
+  const visible = useMemo(()=>page==='saved'?managedApps:filterMobileApps(apps,search,category,[],false,mobilePlatform),[apps,search,category,managedApps,page]);
   function switchPage(next:MobilePage) {setPage(next);setCategory('전체');setSearch('');}
-  function openDetail(app:MobileApp) {setAdvanced(false);setSelected(app);}
-  async function goOfficial(app:MobileApp) {
-    const url = getOfficialLink(app);
-    if(!url) {Alert.alert('링크를 확인할 수 없어요','현재 등록된 공식 설치 링크를 다시 검토해야 해요.');return;}
-    try {await Linking.openURL(url);}
-    catch {Alert.alert('공식 페이지를 열 수 없어요','네트워크 연결이나 기기 설정을 확인해 주세요.');}
+  function openProgram(app:MobileApp) {
+    const mode = mobileLaunchMode(app, mobilePlatform);
+    if (mode === 'jellyfin') {
+      setAdvanced(false);
+      setHostingNotice('');
+      setSelected(app);
+    } else if (mode === 'klecks') {
+      setKlecksOpen(true);
+    }
   }
   function registerServer(){
     const url=normalizeLanServerUrl(serverAddress);
@@ -94,15 +107,37 @@ export default function App() {
     }finally{clearTimeout(timeout);}
   }
   async function useServer(server:SavedServer){
-    if(!await checkServer(server)){Alert.alert('서버에 연결할 수 없어요','PC의 Jellyfin 실행 상태와 같은 Wi-Fi 연결을 확인해 주세요.');return;}
+    if(!await checkServer(server)){Alert.alert('서버에 연결할 수 없어요','Jellyfin이 실행 중이고 휴대폰과 같은 네트워크에 있는지 확인해 주세요.');return;}
     setRegistry(previous=>setDefaultServer(previous,server.id));
     setActiveServer(server);
   }
   function startJellyfin(){
     const preferred=registry.servers.find(server=>server.id===registry.defaultServerId)??registry.servers[0];
-    setSelected(null);
+    closeProgram();
     if(preferred){void useServer(preferred);return;}
     switchPage('servers');
+  }
+  function closeProgram(){
+    hostingRequest.current++;
+    setHostingBusy(false);
+    setSelected(null);
+  }
+  async function openHostedJellyfin(){
+    if(hostingBusy)return;
+    if(Platform.OS==='web'){setHostingNotice('설치한 EasyOpen에서 내 호스팅 서버를 열 수 있어요.');return;}
+    const request=++hostingRequest.current;
+    setHostingBusy(true);setHostingNotice('');
+    const hosting=await accountClient.hostedJellyfin();
+    if(request!==hostingRequest.current)return;
+    setHostingBusy(false);
+    if(hosting.status!=='ready'){setHostingNotice(hosting.message);return;}
+    closeProgram();
+    setActiveServer(null);
+    setHostedJellyfin(hosting.origin);
+  }
+  function closeJellyfin(){
+    setActiveServer(null);
+    setHostedJellyfin(null);
   }
 
   return <View style={styles.startupHost}><SafeAreaView style={styles.safe}>
@@ -116,46 +151,44 @@ export default function App() {
 
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContent}>
       <AppUpdatePanel visible={page==='info'}/>
-      {page==='home'&&<HomeScreen serverCount={registry.servers.length} managedApps={managedApps} featured={featured} onNavigate={switchPage} onOpen={openDetail} onUse={startJellyfin}/>}
+      {page==='home'&&<HomeScreen apps={apps} managedApps={managedApps} platform={mobilePlatform} onNavigate={switchPage} onOpen={openProgram}/>}
 
       {page==='servers'&&<View style={styles.page}>
-        <View style={styles.titleBlock}><Text style={styles.eyebrow}>CONNECT YOUR PC</Text><Text accessibilityRole="header" style={styles.pageTitle}>내 PC 연결</Text><Text style={styles.pageDescription}>영상이 있는 PC에서 Jellyfin을 실행한 뒤, 같은 Wi-Fi에서 연결해 주세요.</Text></View>
-        <View style={styles.connectionIntro}><Text style={styles.connectionIntroIcon}>▣</Text><View style={styles.flex1}><Text style={styles.infoHeading}>연결은 세 단계면 충분해요</Text><Text style={styles.infoParagraph}>PC에서 프로그램 실행 → 같은 Wi-Fi 연결 → 아래에 주소 등록</Text></View></View>
-        <View style={styles.serverForm}><Text style={styles.formHeading}>새 PC 등록</Text>
-          <Text style={styles.inputLabel}>기기 이름</Text><TextInput value={serverName} onChangeText={setServerName} placeholder="예: 거실 Windows PC" placeholderTextColor="#9AA2B1" style={styles.serverInput} accessibilityLabel="서버 기기 이름"/>
-          <Text style={styles.inputLabel}>PC에 표시된 연결 주소</Text><TextInput value={serverAddress} onChangeText={setServerAddress} placeholder="예: 192.168.0.10:8096" placeholderTextColor="#9AA2B1" autoCapitalize="none" autoCorrect={false} keyboardType="url" style={styles.serverInput} accessibilityLabel="PC 연결 주소"/>
-          <Pressable accessibilityRole="button" onPress={registerServer} style={styles.primaryButton}><Text style={styles.primaryLabel}>내 PC 연결하기</Text></Pressable>
-          <Text style={styles.formHelp}>현재 베타에서는 EasyOpen Desktop에 표시된 주소를 직접 입력해야 해요. 계정과 비밀번호는 이 화면에 입력하지 않습니다.</Text>
+        <View style={styles.titleBlock}><Text accessibilityRole="header" style={styles.pageTitle}>Jellyfin 연결</Text><Text style={styles.pageDescription}>휴대폰과 같은 네트워크에 있는 Jellyfin 서버를 추가하세요.</Text></View>
+        <View style={styles.serverForm}><Text style={styles.formHeading}>서버 주소 추가</Text>
+          <Text style={styles.inputLabel}>서버 이름</Text><TextInput value={serverName} onChangeText={setServerName} placeholder="예: 집 Jellyfin" placeholderTextColor="#9AA2B1" style={styles.serverInput} accessibilityLabel="서버 이름"/>
+          <Text style={styles.inputLabel}>서버 주소</Text><TextInput value={serverAddress} onChangeText={setServerAddress} placeholder="예: 192.168.0.10:8096" placeholderTextColor="#9AA2B1" autoCapitalize="none" autoCorrect={false} keyboardType="url" style={styles.serverInput} accessibilityLabel="서버 주소"/>
+          <Pressable accessibilityRole="button" onPress={registerServer} style={styles.primaryButton}><Text style={styles.primaryLabel}>주소 저장</Text></Pressable>
+          <Text style={styles.formHelp}>같은 네트워크에서 실행 중인 Jellyfin 서버의 주소를 입력하세요.</Text>
         </View>
-        <View style={styles.sectionLine}><Text style={styles.sectionTitle}>연결한 PC</Text><Text style={styles.resultCount}>{registry.servers.length}대</Text></View>
-        {registry.servers.length===0?<View style={styles.emptyCard}><Text style={styles.emptyTitle}>아직 연결한 PC가 없어요</Text><Text style={styles.emptyDescription}>PC의 EasyOpen에서 Jellyfin을 실행하고 표시된 연결 주소를 위에 입력해 주세요.</Text></View>:<View style={styles.serverList}>{registry.servers.map(server=>{
+        <View style={styles.sectionLine}><Text style={styles.sectionTitle}>저장한 서버</Text><Text style={styles.resultCount}>{registry.servers.length}개</Text></View>
+        {registry.servers.length===0?<View style={styles.emptyCard}><Text style={styles.emptyTitle}>저장한 서버가 없어요</Text></View>:<View style={styles.serverList}>{registry.servers.map(server=>{
           const isDefault=registry.defaultServerId===server.id;
           const statusLabel=server.status==='online'?'온라인':server.status==='offline'?'오프라인':server.status==='checking'?'확인 중':'확인 전';
           return <View key={server.id} style={[styles.serverCard,isDefault&&styles.serverCardDefault]}>
             <View style={styles.serverHeading}><View style={styles.flex1}><Text style={styles.serverName}>{server.name}</Text><Text style={styles.serverUrl}>{server.url}</Text></View>{isDefault&&<Badge>기본</Badge>}</View>
             <Text accessibilityLiveRegion="polite" style={[styles.serverStatus,server.status==='online'&&styles.serverOnline]}>{statusLabel}{server.lastCheckedAt?` · ${new Date(server.lastCheckedAt).toLocaleString('ko-KR')}`:''}</Text>
-            <View style={styles.serverActions}><Pressable accessibilityRole="button" accessibilityLabel={server.name+' 사용하기'} accessibilityState={{disabled:server.status==='checking'}} disabled={server.status==='checking'} onPress={()=>void useServer(server)} style={[styles.smallButton,styles.useButton]}><Text style={styles.useButtonText}>사용하기</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={server.name+' 상태 확인'} accessibilityState={{disabled:server.status==='checking'}} disabled={server.status==='checking'} onPress={()=>void checkServer(server)} style={styles.smallButton}><Text style={styles.smallButtonText}>상태 확인</Text></Pressable>{!isDefault&&<Pressable accessibilityRole="button" accessibilityLabel={server.name+' 기본 PC로 선택'} onPress={()=>setRegistry(previous=>setDefaultServer(previous,server.id))} style={styles.smallButton}><Text style={styles.smallButtonText}>기본으로</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityLabel={server.name+' 연결 정보 삭제'} onPress={()=>Alert.alert('연결 정보를 삭제할까요?',`${server.name}의 모바일 연결 정보만 삭제하며 PC의 Jellyfin과 미디어는 삭제하지 않습니다.`,[{text:'취소',style:'cancel'},{text:'삭제',style:'destructive',onPress:()=>setRegistry(previous=>removeServer(previous,server.id))}])} style={styles.smallButton}><Text style={styles.removeText}>삭제</Text></Pressable></View>
+            <View style={styles.serverActions}><Pressable accessibilityRole="button" accessibilityLabel={server.name+' 사용하기'} accessibilityState={{disabled:server.status==='checking'}} disabled={server.status==='checking'} onPress={()=>void useServer(server)} style={[styles.smallButton,styles.useButton]}><Text style={styles.useButtonText}>사용하기</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={server.name+' 상태 확인'} accessibilityState={{disabled:server.status==='checking'}} disabled={server.status==='checking'} onPress={()=>void checkServer(server)} style={styles.smallButton}><Text style={styles.smallButtonText}>상태 확인</Text></Pressable>{!isDefault&&<Pressable accessibilityRole="button" accessibilityLabel={server.name+' 기본 서버로 선택'} onPress={()=>setRegistry(previous=>setDefaultServer(previous,server.id))} style={styles.smallButton}><Text style={styles.smallButtonText}>기본으로</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityLabel={server.name+' 연결 정보 삭제'} onPress={()=>Alert.alert('연결 정보를 삭제할까요?',`${server.name} 주소를 이 휴대폰의 저장 목록에서 제거합니다.`,[{text:'취소',style:'cancel'},{text:'삭제',style:'destructive',onPress:()=>setRegistry(previous=>removeServer(previous,server.id))}])} style={styles.smallButton}><Text style={styles.removeText}>삭제</Text></Pressable></View>
           </View>;
         })}</View>}
       </View>}
 
       {(page==='discover'||page==='saved')&&<View style={styles.page}>
         <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>{page==='discover'?'SUPPORTED PROGRAMS':'MY PROGRAMS'}</Text>
-          <Text accessibilityRole="header" style={styles.pageTitle}>{page==='discover'?'지원 프로그램':'내 프로그램'}</Text>
-          <Text style={styles.pageDescription}>{page==='discover'?'EasyOpen에서 현재 확인할 수 있는 프로그램이에요.':'이 기기에서 연결해 둔 프로그램을 확인하세요.'}</Text>
+          <Text accessibilityRole="header" style={styles.pageTitle}>{page==='discover'?'프로그램 찾기':'연결한 프로그램'}</Text>
         </View>
-        {apps.length>1&&<><View style={[styles.searchBar,searchFocus&&styles.searchBarFocused]}>
+        {page==='discover'&&apps.length>1&&<><View style={[styles.searchBar,searchFocus&&styles.searchBarFocused]}>
           <Text style={styles.searchIcon}>⌕</Text>
           <TextInput value={search} onChangeText={setSearch} onFocus={()=>setSearchFocus(true)} onBlur={()=>setSearchFocus(false)} placeholder="앱 이름이나 기능 검색" placeholderTextColor="#9AA2B1" style={styles.searchInput} returnKeyType="search" accessibilityLabel="프로그램 검색"/>
-          {search.length>0&&<Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={()=>setSearch('')}><Text style={styles.clear}>×</Text></Pressable>}
+          {search.length>0&&<Pressable accessibilityRole="button" accessibilityLabel="검색어 지우기" onPress={()=>setSearch('')} style={styles.clearButton}><Text style={styles.clear}>×</Text></Pressable>}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.chipsScroll}>
           {categories.map(item=><Pressable key={item} accessibilityRole="button" accessibilityState={{selected:category===item}} onPress={()=>setCategory(item)} style={[styles.chip,category===item&&styles.chipActive]}><Text style={[styles.chipText,category===item&&styles.chipTextActive]}>{item}</Text></Pressable>)}
         </ScrollView></>}
         <View style={styles.sectionLine}><Text style={styles.sectionTitle}>{page==='discover'?'전체 프로그램':'연결한 프로그램'}</Text><Text style={styles.resultCount}>{visible.length}개</Text></View>
-        <View style={styles.listCard}>{visible.map(app=><AppRow key={app.id} app={app} connected={page==='saved'||managedApps.some(item=>item.id===app.id)} onOpen={()=>openDetail(app)}/>)}
-          {visible.length===0&&<View style={styles.empty}><Text style={styles.emptySymbol}>{page==='saved'?'▣':'⌕'}</Text><Text style={styles.emptyTitle}>{page==='saved'?'아직 연결한 프로그램이 없어요':'검색 결과가 없어요'}</Text><Text style={styles.emptyDescription}>{page==='saved'?'Jellyfin 상세 화면에서 내 PC를 연결하면 여기에 표시됩니다.':'검색어나 카테고리를 변경해 보세요.'}</Text>{page==='saved'&&<Pressable onPress={()=>switchPage('discover')} style={styles.emptyButton}><Text style={styles.emptyButtonText}>프로그램 보기</Text></Pressable>}</View>}
+        <View style={styles.listCard}>{visible.map(app=><AppRow key={app.id} app={app}
+          requiresServer={mobileLaunchMode(app,mobilePlatform)==='jellyfin'} connected={managedApps.some(item=>item.id===app.id)} onOpen={()=>openProgram(app)}/>)}
+          {visible.length===0&&<View style={styles.empty}><Text style={styles.emptyTitle}>{page==='saved'?'아직 연결한 프로그램이 없어요':'검색 결과가 없어요'}</Text><Text style={styles.emptyDescription}>{page==='saved'?'Jellyfin 서버 주소를 저장하면 여기에 표시돼요.':'검색어나 카테고리를 변경해 보세요.'}</Text>{page==='saved'&&<Pressable accessibilityRole="button" onPress={()=>switchPage('discover')} style={styles.emptyButton}><Text style={styles.emptyButtonText}>프로그램 보기</Text></Pressable>}</View>}
         </View>
         <Text style={styles.footnote}>새로운 프로그램은 지원 준비가 끝나는 대로 이 목록에 추가됩니다.</Text>
       </View>}
@@ -166,44 +199,48 @@ export default function App() {
         <Pressable accessibilityRole="button" onPress={()=>{void Linking.openURL('https://easyopen-api.mano.io.kr/workspace').catch(()=>Alert.alert('열기 실패','브라우저를 열지 못했어요. 잠시 후 다시 시도해 주세요.'));}} style={styles.infoCard}><Text style={styles.infoHeading}>온라인 계정과 이용 권한  ↗</Text><Text style={styles.infoParagraph}>계정과 등록된 이용 권한을 브라우저에서도 확인할 수 있어요.</Text></Pressable>
 
 
-        <Pressable accessibilityRole="button" onPress={()=>switchPage('servers')} style={styles.infoCard}><Text style={styles.infoHeading}>내 PC 연결 관리  ›</Text><Text style={styles.infoParagraph}>저장된 Jellyfin PC {registry.servers.length}대 · 주소 확인, 상태 점검 및 삭제</Text></Pressable>
-        <View style={styles.infoCard}><Text style={styles.infoHeading}>현재 지원 범위</Text><Text style={styles.infoParagraph}>같은 Wi-Fi에 있는 내 PC의 Jellyfin 연결을 테스트하고 있어요. Android 앱 직접 설치, 업데이트·제거와 결제 기능은 아직 제공하지 않습니다.</Text></View>
-        <View style={styles.infoCard}><Text style={styles.infoHeading}>데이터와 개인정보</Text><Text style={styles.infoParagraph}>무료 PC 연결은 로그인 없이 이용하며, 온라인 계정 기능은 별도 브라우저에서 로그인합니다. Jellyfin 계정과 비밀번호를 EasyOpen에 저장하지 않습니다. 등록한 PC 주소는 이 기기에만 저장됩니다.</Text></View>
+        <Pressable accessibilityRole="button" onPress={()=>switchPage('servers')} style={styles.infoCard}><Text style={styles.infoHeading}>Jellyfin 연결 관리  ›</Text><Text style={styles.infoParagraph}>저장한 서버 {registry.servers.length}개</Text></Pressable>
+        <View style={styles.infoCard}><Text style={styles.infoHeading}>데이터와 개인정보</Text><Text style={styles.infoParagraph}>서버 주소는 이 휴대폰에 저장돼요. Jellyfin 로그인은 서버 화면에서 진행하고, EasyOpen 계정 연결은 브라우저에서 진행해요.</Text></View>
       </View>}
     </ScrollView>
 
     <MobileNavigation page={page} onNavigate={switchPage}/>
 
-    <Modal animationType="slide" presentationStyle="pageSheet" visible={Boolean(selected)} onRequestClose={()=>setSelected(null)}>
+    {klecksOpen&&<KlecksScreen onClose={closeKlecks}/>}
+    <Modal animationType="slide" presentationStyle="pageSheet" visible={Boolean(selected)} onRequestClose={closeProgram}>
       <SafeAreaView style={styles.modalSafe} accessibilityViewIsModal>
-        <View style={styles.modalHeader}><Text style={styles.modalCaption}>프로그램 정보</Text><Pressable accessibilityRole="button" accessibilityLabel="프로그램 상세 닫기" onPress={()=>setSelected(null)} style={styles.closeButton}><Text style={styles.closeLabel}>닫기  ×</Text></Pressable></View>
+        <View style={styles.modalHeader}><Text style={styles.modalCaption}>프로그램 정보</Text><Pressable accessibilityRole="button" accessibilityLabel="프로그램 상세 닫기" onPress={closeProgram} style={styles.closeButton}><Text style={styles.closeLabel}>닫기  ×</Text></Pressable></View>
         {selected&&<ScrollView contentContainerStyle={styles.detailContent}>
           <View style={styles.detailHeading}><AppIcon app={selected} large/><View style={styles.detailHeadingText}><Text style={styles.detailCategory}>{selected.category} · 공식 오픈소스</Text><Text style={styles.detailTitle}>{selected.name}</Text></View></View>
           <Text style={styles.detailSummary}>{selected.summary}</Text>
-          <View style={styles.detailNotice}><Text style={styles.detailNoticeTitle}>어떻게 사용하나요?</Text><Text style={styles.detailNoticeBody}>{usesEasyOpenClient(selected)?'영상이 있는 PC에서 Jellyfin을 실행하고 같은 Wi-Fi로 연결하면 EasyOpen 안에서 감상할 수 있어요.':'EasyOpen은 현재 Android 앱의 설치 상태를 확인하거나 직접 설치하지 않아요. 공식 스토어에서 설치를 진행해 주세요.'}</Text></View>
-          {usesEasyOpenClient(selected)?<Pressable style={styles.primaryButton} accessibilityRole="button" onPress={startJellyfin}><Text style={styles.primaryLabel}>{registry.servers.length?'Jellyfin 열기':'내 PC 연결하기'}</Text></Pressable>:<Pressable style={styles.primaryButton} accessibilityRole="button" onPress={()=>void goOfficial(selected)}><Text style={styles.primaryLabel}>공식 설치 페이지 열기  ↗</Text></Pressable>}
-          <View style={styles.detailSection}><Text style={styles.detailSectionTitle}>설치 전 확인</Text><Text style={styles.detailText}>{selected.requirements}</Text></View>
-          {usesEasyOpenClient(selected)?<View style={styles.jellyfinGuide}>
-            <View style={styles.guideIntro}><Text style={styles.guideEyebrow}>처음부터 차근차근</Text><Text style={styles.guideTitle}>Jellyfin 시작 가이드</Text><Text style={styles.guideDescription}>PC 준비부터 휴대폰 재생까지 아래 순서대로 진행하세요.</Text></View>
+          <View style={styles.detailNotice}><Text style={styles.detailNoticeTitle}>서버 연결 필요</Text><Text style={styles.detailNoticeBody}>같은 네트워크의 PC나 NAS에서 실행 중인 Jellyfin을 EasyOpen 안에서 열어요.</Text></View>
+          <Pressable style={styles.primaryButton} accessibilityRole="button" onPress={startJellyfin}><Text style={styles.primaryLabel}>{registry.servers.length?'Jellyfin 열기':'Jellyfin 서버 연결'}</Text></Pressable>
+          <Pressable style={styles.secondaryButton} accessibilityRole="button" accessibilityState={{disabled:hostingBusy}}
+            disabled={hostingBusy} onPress={()=>void openHostedJellyfin()}>
+            <Text style={styles.secondaryLabel}>{hostingBusy?'서버 확인 중':'내 호스팅 서버 열기'}</Text>
+          </Pressable>
+          {hostingNotice&&<Text accessibilityLiveRegion="polite" style={styles.infoParagraph}>{hostingNotice}</Text>}
+          <View style={styles.jellyfinGuide}>
+            <View style={styles.guideIntro}><Text style={styles.guideTitle}>Jellyfin 시작 가이드</Text></View>
             {jellyfinMobileGuide.map((step,index)=><View key={step.title} style={styles.guideStep}><View style={styles.guideNumber}><Text style={styles.guideNumberText}>{index+1}</Text></View><View style={styles.flex1}><Text style={styles.guideStepTitle}>{step.title}</Text><Text style={styles.guideStepBody}>{step.body}</Text></View></View>)}
             <View style={styles.guideTrust}><Text style={styles.guideTrustIcon}>✓</Text><Text style={styles.guideTrustText}>서버 주소에는 계정·비밀번호·인증 토큰이 들어 있지 않아요.</Text></View>
-          </View>:<View style={styles.detailSection}><Text style={styles.detailSectionTitle}>첫 사용 가이드</Text><Text style={styles.detailText}>{selected.guide}</Text></View>}
+          </View>
           <Pressable style={styles.advancedHeader} accessibilityRole="button" accessibilityState={{expanded:advanced}} onPress={()=>setAdvanced(!advanced)}><Text style={styles.advancedTitle}>기술 정보 및 라이선스</Text><Text style={styles.advancedArrow}>{advanced?'⌄':'›'}</Text></Pressable>
-          {advanced&&<View style={styles.advancedBody}><Text style={styles.technical}>라이선스  {selected.license}</Text><Text style={styles.technical}>Android 패키지  {selected.install.android?.packageName??'정보 없음'}</Text><Text style={styles.technical}>EasyOpen 설치 검증  미완료</Text></View>}
-          <Text style={styles.detailBottom}>설치 링크가 잘못되었거나 열리지 않는 경우 EasyOpen 웹사이트에서 공식 출처를 확인해 주세요.</Text>
+          {advanced&&<View style={styles.advancedBody}><Text style={styles.technical}>라이선스  {selected.license}</Text></View>}
         </ScrollView>}
       </SafeAreaView>
     </Modal>
-    <Modal animationType="slide" presentationStyle="fullScreen" visible={Boolean(activeServer)} onRequestClose={()=>setActiveServer(null)}>
+    <Modal animationType="slide" presentationStyle="fullScreen" visible={Boolean(jellyfinPage)} onRequestClose={closeJellyfin}>
       <SafeAreaView style={styles.webSafe} accessibilityViewIsModal>
-        <View style={styles.webHeader}><View style={styles.flex1}><Text style={styles.webTitle}>{activeServer?.name??'Jellyfin'}</Text><Text style={styles.webAddress}>{activeServer?.url}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Jellyfin 화면 닫기" onPress={()=>setActiveServer(null)} style={styles.closeButton}><Text style={styles.closeLabel}>닫기  ×</Text></Pressable></View>
-        {activeServer&&jellyfinWebUrl(activeServer.url)&&<WebView
-          source={{uri:jellyfinWebUrl(activeServer.url)!}}
-          originWhitelist={[activeServer.url]}
-          onShouldStartLoadWithRequest={request=>isAllowedJellyfinNavigation(activeServer.url,request.url)}
+        <View style={styles.webHeader}><View style={styles.flex1}><Text style={styles.webTitle}>{hostedJellyfin?'내 Jellyfin 서버':activeServer?.name??'Jellyfin'}</Text><Text style={styles.webAddress}>{jellyfinAddress}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Jellyfin 화면 닫기" onPress={closeJellyfin} style={styles.closeButton}><Text style={styles.closeLabel}>닫기  ×</Text></Pressable></View>
+        {jellyfinPage&&<WebView key={jellyfinAddress}
+          source={{uri:jellyfinPage}}
+          originWhitelist={hostedJellyfin?['*']:[activeServer!.url]}
+          onShouldStartLoadWithRequest={request=>hostedJellyfin?
+            isHostedJellyfinNavigation(hostedJellyfin,request.url):isAllowedJellyfinNavigation(activeServer!.url,request.url)}
           javaScriptEnabled domStorageEnabled allowsFullscreenVideo mediaPlaybackRequiresUserAction={false}
           mixedContentMode="never" setSupportMultipleWindows={false}
-          onError={()=>Alert.alert('Jellyfin 화면을 열지 못했어요','서버가 실행 중인지 확인한 뒤 다시 시도해 주세요.')}
+          onError={()=>Alert.alert('Jellyfin 화면을 열지 못했어요',hostedJellyfin?'인터넷 연결을 확인한 뒤 다시 시도해 주세요.':'서버가 실행 중인지 확인한 뒤 다시 시도해 주세요.')}
           style={styles.webView}/>
         }
       </SafeAreaView>

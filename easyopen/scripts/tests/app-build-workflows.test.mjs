@@ -37,6 +37,21 @@ test('push cannot load signing secrets or publish; unsigned metadata is removed'
   const step=app.jobs['package-'+platform].steps.find(step=>/^Remove .* update metadata/.test(step.name||''));assert.equal(enabled(step.if,'push'),true);
  }
 });
+
+test('Android packaging requires Expo compatibility before prebuild or signing access', () => {
+ const steps = app.jobs['package-android'].steps;
+ const install = steps.findIndex(step => step.run === 'npm ci');
+ const compatibility = steps.findIndex(step => step.run === 'npx --no-install expo install --check');
+ assert.ok(install >= 0);
+ assert.ok(compatibility > install);
+ assert.equal(steps[compatibility].if, undefined);
+ assert.equal(steps[compatibility]['continue-on-error'], undefined);
+
+ for (const name of ['Install Doppler CLI', 'Load Android release secrets from Doppler mano/prd', 'Generate Android project']) {
+  assert.ok(steps.findIndex(step => step.name === name) > compatibility, name);
+ }
+});
+
 test('candidate requires every selected platform, including automatic builds',()=>{
  const condition=app.jobs['prepare-release-assets'].if;
  assert.equal(enabled(condition,'push'),true);

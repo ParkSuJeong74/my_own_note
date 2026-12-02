@@ -13,4 +13,7 @@ export const PaymentEventEntity=new EntitySchema({name:'PaymentEvent',tableName:
 export const DeviceRequestEntity=new EntitySchema({name:'DeviceRequest',tableName:'easyopen_device_requests',columns:{device_hash:{type:'text',primary:true},user_code_hash:{type:'text',unique:true},platform:{type:'text'},expires_at:{type:'timestamptz'},approved_user_id:{type:'uuid',nullable:true},consumed_at:{type:'timestamptz',nullable:true},last_polled_at:{type:'timestamptz',nullable:true},created_at:{type:'timestamptz',createDate:true}}});
 export const DeviceSessionEntity=new EntitySchema({name:'DeviceSession',tableName:'easyopen_device_sessions',columns:{token_hash:{type:'text',primary:true},user_id:{type:'uuid'},expires_at:{type:'timestamptz'},revoked_at:{type:'timestamptz',nullable:true},created_at:{type:'timestamptz',createDate:true}}});
 
-export const entities=[UserEntity,EntitlementEntity,AuditEntity,SubscriptionEntity,PaymentEventEntity,DeviceRequestEntity,DeviceSessionEntity];
+export type JellyfinHosting={slug:string;user_id:string|null;assigned_at:Date;revoked_at:Date|null};
+export const JellyfinHostingEntity=new EntitySchema<JellyfinHosting>({name:'JellyfinHosting',tableName:'easyopen_jellyfin_hosting',columns:{slug:{type:'text',primary:true},user_id:{type:'uuid',nullable:true,unique:true},assigned_at:{type:'timestamptz',createDate:true},revoked_at:{type:'timestamptz',nullable:true}}});
+
+export const entities=[UserEntity,EntitlementEntity,AuditEntity,SubscriptionEntity,PaymentEventEntity,DeviceRequestEntity,DeviceSessionEntity,JellyfinHostingEntity];

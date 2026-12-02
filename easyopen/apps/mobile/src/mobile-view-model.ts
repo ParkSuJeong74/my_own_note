@@ -3,24 +3,37 @@ import type {CatalogApp} from './catalog';
 export type MobileApp = CatalogApp;
 
 export type MobilePage = 'home' | 'servers' | 'discover' | 'saved' | 'info';
+export type MobilePlatform = 'android' | 'ios';
+export type MobileLaunchMode = 'klecks' | 'jellyfin';
 
-export function androidApps(apps: MobileApp[]): MobileApp[] {
-  return apps.filter(app => app.os.includes('android'));
+export function appsForPlatform(apps: MobileApp[], platform: MobilePlatform): MobileApp[] {
+  return apps.filter(app => app.os.includes(platform));
 }
 
-/** Keep future catalog entries available without exposing them before support is ready. */
-export function publicMobileApps(apps: MobileApp[]): MobileApp[] {
-  return androidApps(apps).filter(app => app.publication?.mobile === true);
+export function publicMobileApps(apps: MobileApp[], platform: MobilePlatform = 'android'): MobileApp[] {
+  return appsForPlatform(apps, platform)
+    .filter(app => mobileLaunchMode(app, platform) !== null)
+    .sort((left, right) => Number(mobileLaunchMode(left, platform) === 'jellyfin') -
+      Number(mobileLaunchMode(right, platform) === 'jellyfin'));
+}
+
+export function refreshMobileAppPresentation(bundled: MobileApp[], remote: MobileApp[], platform: MobilePlatform): MobileApp[] {
+  const published = new Map(publicMobileApps(remote, platform).map(app => [app.id, app]));
+  return bundled.map(app => {
+    if (mobileLaunchMode(app, platform) === 'klecks') return app;
+    const update = published.get(app.id);
+    return update ? {...app, name:update.name, summary:update.summary, category:update.category} : app;
+  });
 }
 
 /** A mobile program is managed only after its EasyOpen connection is actually saved. */
-export function managedMobileApps(apps: MobileApp[], hasJellyfinConnection: boolean): MobileApp[] {
+export function managedMobileApps(apps: MobileApp[], hasJellyfinConnection: boolean, platform: MobilePlatform = 'android'): MobileApp[] {
   if (!hasJellyfinConnection) return [];
-  return publicMobileApps(apps).filter(app => app.id === 'jellyfin' && usesEasyOpenClient(app));
+  return apps.filter(app => mobileLaunchMode(app, platform) === 'jellyfin');
 }
 
-export function mobileCategories(apps: MobileApp[]): string[] {
-  return ['전체', ...new Set(androidApps(apps).map(app => app.category))];
+export function mobileCategories(apps: MobileApp[], platform: MobilePlatform = 'android'): string[] {
+  return ['전체', ...new Set(appsForPlatform(apps, platform).map(app => app.category))];
 }
 
 export function filterMobileApps(
@@ -29,34 +42,27 @@ export function filterMobileApps(
   category: string,
   savedIds: string[],
   savedOnly = false,
+  platform: MobilePlatform = 'android',
 ): MobileApp[] {
   const needle = search.trim().toLocaleLowerCase('ko');
-  return androidApps(apps).filter(app =>
+  return appsForPlatform(apps, platform).filter(app =>
     (category === '전체' || app.category === category) &&
     (!savedOnly || savedIds.includes(app.id)) &&
     (!needle || [app.name, app.summary, app.category].join(' ').toLocaleLowerCase('ko').includes(needle))
   );
 }
 
-/** URLs are static catalog-provided HTTPS links, not commands or arbitrary deep links. */
-export function getOfficialLink(app: MobileApp): string | null {
-  if(app.install.android?.method==='easyopen-client')return null;
-  const chosen = app.install.android?.storeUrl ?? app.officialUrl;
-  try {
-    const parsed = new URL(chosen);
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
-    const allowed = new Set([
-      'play.google.com', 'f-droid.org', 'github.com', 'localsend.org',
-      'organicmaps.app', 'ankidroid.org', 'www.videolan.org', 'videolan.org',
-    ]);
-    return allowed.has(parsed.hostname) ? parsed.href : null;
-  } catch {
-    return null;
+export function mobileLaunchMode(app: MobileApp, platform: MobilePlatform): MobileLaunchMode | null {
+  if (!app.os.includes(platform)) return null;
+  const method = app.install?.[platform]?.method;
+  if (app.id === 'klecks' && app.sourceUrl === 'https://github.com/bitbof/klecks' &&
+      method === 'bundled-open-source' && app.publication?.mobileLocal === true && !app.install[platform].storeUrl) {
+    return 'klecks';
   }
-}
-
-export function usesEasyOpenClient(app:MobileApp):boolean{
-  return app.install.android?.method==='easyopen-client';
+  if (app.id === 'jellyfin' && method === 'easyopen-client' && app.publication?.mobile === true) {
+    return 'jellyfin';
+  }
+  return null;
 }
 
 export function isSaved(savedIds: string[], appId: string): boolean {

@@ -1,0 +1,120 @@
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {dirname, resolve} from 'node:path';
+import {build} from 'esbuild';
+
+const source = 'https://github.com/bitbof/klecks';
+const commit = 'b86ba7d0edb2c48ad21ca58aae4775fccf329632';
+const cssPolicy = "style-src 'unsafe-inline'";
+const policy = [
+  "default-src 'none'", "script-src 'unsafe-inline'", cssPolicy,
+  'img-src data: blob:', 'font-src data: blob:', 'connect-src data:',
+  'frame-src about:', "base-uri 'none'", "form-action 'none'",
+].join('; ');
+if (!process.argv[2]) throw new Error('Pass the pinned Klecks checkout. See the mobile README.');
+const checkout = resolve(process.argv[2]);
+const git = (...args) => execFileSync('git', args, {cwd: checkout, encoding: 'utf8'}).trim();
+if (git('rev-parse', 'HEAD') !== commit || git('status', '--porcelain', '--untracked-files=no')) {
+  throw new Error(`The Klecks checkout must have clean tracked files at ${commit}`);
+}
+
+const sass = createRequire(resolve(checkout, 'package.json'))('sass');
+const transparent = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+// Keep the upstream editor. Adapt its Embed upload callback and help button to local actions.
+function adaptEmbed(sourceText) {
+  const start = sourceText.indexOf('                    const onFailure = () => {', sourceText.indexOf('new EmbedToolspaceTopRow('));
+  const next = sourceText.indexOf('                onLeftRight: () => {', start);
+  if (start < 0 || next < 0) throw new Error('Klecks Embed submit callback changed');
+  const localSave = `                    const overlay = BB.el({
+                        parent: this.rootEl,
+                        className: 'upload-overlay',
+                        content: document.documentElement.lang === 'ko' ? '저장 중…' : 'Saving…',
+                    });
+                    this.embed!.onSubmit(() => {
+                        this.updateLastSaved();
+                        overlay.remove();
+                    }, () => overlay.remove());
+                },\n`;
+  return (sourceText.slice(0, start) + localSave + sourceText.slice(next)).replace(
+    'showIframeModal(this.embed!.url + this.helpPath, !!this.embed);',
+    "window.dispatchEvent(new Event('easyopen:help'));",
+  );
+}
+
+const result = await build({
+  entryPoints: [resolve(import.meta.dirname, 'klecks/host.js')],
+  bundle: true,
+  format: 'iife',
+  minify: true,
+  target: ['safari16', 'chrome100'],
+  write: false,
+  outdir: resolve(checkout, 'easyopen-output'),
+  legalComments: 'inline',
+  loader: {'.gif': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl', '.glsl': 'text'},
+  plugins: [{
+    name: 'klecks-offline-assets',
+    setup(builder) {
+      builder.onResolve({filter: /^@klecks\//}, args => builder.resolve(`./src/${args.path.slice(8)}`, {
+        resolveDir: checkout, kind: args.kind,
+      }));
+      builder.onResolve({filter: /^url:/}, args => {
+        const path = args.path.slice(4);
+        if (path.endsWith('/klecks-logo.png')) return {path, namespace: 'excluded-logo'};
+        return {path: path.startsWith('/') ? resolve(checkout, `.${path}`) : resolve(args.resolveDir, path)};
+      });
+      builder.onLoad({filter: /.*/, namespace: 'excluded-logo'}, () => ({contents: transparent, loader: 'text'}));
+      builder.onLoad({filter: /\.scss$/}, args => ({
+        contents: sass.compile(args.path).css,
+        loader: args.path.endsWith('.module.scss') ? 'local-css' : 'css',
+        resolveDir: dirname(args.path),
+      }));
+      builder.onLoad({filter: /\/kl-app\.ts$/}, async args => ({
+        contents: adaptEmbed(await readFile(args.path, 'utf8')), loader: 'ts', resolveDir: dirname(args.path),
+      }));
+      builder.onLoad({filter: /\/mobile-ui\.ts$/}, async args => ({
+        contents: (await readFile(args.path, 'utf8'))
+          .replace("this.toolspaceIsOpen = !LocalStorage.getItem('uiShowMobile');", 'this.toolspaceIsOpen = false;'),
+        loader: 'ts', resolveDir: dirname(args.path),
+      }));
+      builder.onLoad({filter: /\/help\.html$/}, async args => {
+        const html = (await readFile(args.path, 'utf8'))
+          .replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${cssPolicy}">`)
+          .replace(/<img\b[^>]*>/g, '')
+          .replace(/<script>[\s\S]*?<\/script>/g, '')
+          .replace(/\s+href="https?:[^\"]+"/g, '');
+        return {contents: html, loader: 'text'};
+      });
+    },
+  }],
+});
+
+const js = result.outputFiles.find(file => file.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script');
+const css = result.outputFiles.find(file => file.path.endsWith('.css')).text;
+const license = await readFile(resolve(checkout, 'LICENSE'), 'utf8');
+const html = `<!doctype html>
+<!-- Generated by scripts/bundle-klecks.mjs from ${source}/tree/${commit}.
+${license}-->
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Klecks</title><style>
+${css}
+.toolspace-row-button:has(.toolspace-row-button__submit){display:none!important}
+.easyopen-save{position:fixed;right:12px;bottom:12px;z-index:2;min-height:44px;padding:0 16px;
+  border:0;border-radius:10px;background:#4231a4;color:#fff;font:600 14px system-ui;cursor:pointer}
+.easyopen-save:disabled{opacity:.55}
+.easyopen-help{padding:8px;width:95%;height:90%;border:0;box-sizing:border-box}
+.easyopen-help button{display:block;margin:0 0 6px auto;min-height:36px}
+.easyopen-help iframe{border:0;width:100%;height:calc(100% - 42px)}
+@media (prefers-color-scheme:dark){.easyopen-help{background:#333}}
+</style></head><body><script>${js}</script></body></html>\n`.replace(/[ \t]+$/gm, '');
+const output = resolve(import.meta.dirname, '../assets/opensource');
+await mkdir(output, {recursive: true});
+await writeFile(resolve(output, 'klecks.html'), html);
+await writeFile(resolve(output, 'klecks.json'), JSON.stringify({
+  source, commit, license: 'MIT', sha256: createHash('sha256').update(html).digest('hex'),
+}, null, 2) + '\n');
+console.log(`Klecks ${commit}: ${Buffer.byteLength(html).toLocaleString('en-US')} bytes`);

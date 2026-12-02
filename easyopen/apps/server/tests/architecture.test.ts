@@ -5,7 +5,8 @@ test('TypeORM maps existing tables without destructive synchronization or automa
  const source=readFileSync(new URL('../src/database/data-source.ts',import.meta.url),'utf8');
  assert.ok(source.includes('synchronize:false'));assert.ok(source.includes('migrationsRun:false'));
  assert.equal(databaseConfig({PGHOST:'127.0.0.1',PGUSER:'qa',PGPASSWORD:'qa-only',PGDATABASE:'qa'}).port,5432);
- assert.equal(entities.length,7);
+ assert.equal(entities.length,8);
+ assert.ok(entities.some(entity=>entity.options.tableName==='easyopen_jellyfin_hosting'));
  assert.ok(entities.every(entity=>entity.options.tableName?.startsWith('easyopen_')));
 });
 test('deployment migration failure stops before application replacement and fingerprint update',()=>{

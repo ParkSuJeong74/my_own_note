@@ -9,10 +9,11 @@ test('카탈로그 id 유일, URL https, 필수 앱',()=>{
 test('Jellyfin은 네 플랫폼 EasyOpen 내부 계약과 검증 전 상태를 가진다',()=>{
  const app=apps.find(a=>a.id==='jellyfin');
  assert.deepEqual(app.os,['macos','windows','ios','android']);
- assert.equal(app.install.macos.method,'managed-server');
- assert.equal(app.install.windows.method,'managed-server');
+ assert.deepEqual(app.install.macos,{method:'connect-local-server',validated:false});
+ assert.deepEqual(app.install.windows,{method:'connect-local-server',validated:false});
  assert.equal(app.install.ios.method,'easyopen-client');
  assert.equal(app.install.android.method,'easyopen-client');
+ assert.match(app.requirements,/NAS/);
  for(const platform of app.os)assert.equal(app.install[platform].validated,false);
 });
 test('WinGet ID allowlist 형식만 수용',()=>{

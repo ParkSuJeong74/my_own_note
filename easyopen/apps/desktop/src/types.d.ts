@@ -7,9 +7,8 @@ export type ContainerAppStatus={available:boolean;updateAvailable?:boolean;sourc
 export type ContainerInstallProgress={stage:'pull'|'create'|'start'|'health'|'complete';percent:number;message:string};
 export type Machine={platform:string;release:string;cpu:string;totalMemoryGb:number;freeMemoryGb:number;gpu:string;disk:string};
 export type CosyVoiceReadiness={supported:boolean;platform:string;memoryGb:number;freeDiskGb:number|null;gpu:{name:string;memoryMb:number;driverVersion:string}|null;runtime:{wslInstalled:boolean;dockerInstalled:boolean;dockerRunning:boolean;dockerVersion:string|null};checks:{id:string;ok:boolean;label:string;detail:string}[];candidate:{repository:string;commit:string;model:null;modelRevision:null;modelApproved:false;python:string;webPort:number}};
-export type JellyfinStatus={state?:'unknown'|'missing'|'stopped'|'starting'|'running';supported:boolean;installed:boolean;running:boolean;appPath:string|null;url:string;message:string};
+export type JellyfinStatus=import('../electron/jellyfin-container-status').DesktopJellyfinStatus;
 export type JellyfinConnection={available:boolean;lanUrl:string|null;message:string};
-export type JellyfinPrepareProgress={stage:'checking'|'receiving'|'verifying'|'preparing'|'complete';message:string};
 export interface EasyOpenBridge{
  accountState():Promise<import('@easyopen/account-client').AccountState>;
  accountConnect():Promise<import('@easyopen/account-client').AccountState>;
@@ -34,10 +33,10 @@ export interface EasyOpenBridge{
  openContainerApp(id:string):Promise<boolean>;
  cosyvoiceReadiness():Promise<CosyVoiceReadiness>;
  jellyfinStatus():Promise<JellyfinStatus>;
- jellyfinAction(action:'prepare'|'launch'|'open'|'forget'):Promise<OperationResult>;
+ jellyfinAction(action:'launch'|'open'):Promise<OperationResult>;
+ openHostedJellyfin():Promise<OperationResult>;
  jellyfinConnection():Promise<JellyfinConnection>;
  jellyfinPlusMediaCheck():Promise<import('../electron/jellyfin-plus').MediaFolderResult>;
- selectJellyfinMediaFolder():Promise<{ok:boolean;path?:string;message:string}>;
  copyJellyfinAddress():Promise<OperationResult>;
  status(id:string):Promise<'installed'|'not-installed'|'unknown'>;
  updateStatus(id:string):Promise<'available'|'current'|'unknown'>;
@@ -46,7 +45,6 @@ export interface EasyOpenBridge{
  onLog(cb:(id:string,message:string)=>void):()=>void;
  onRuntimeLog(cb:(message:string)=>void):()=>void;
  onContainerInstallProgress(cb:(id:string,value:ContainerInstallProgress)=>void):()=>void;
- onJellyfinPrepareProgress(cb:(value:JellyfinPrepareProgress)=>void):()=>void;
  onAppUpdate(cb:(value:AppUpdateState)=>void):()=>void;
 }
 declare global{interface Window{easyopen?:EasyOpenBridge}}

@@ -29,7 +29,7 @@ try{
   const dbEnv={...process.env,PGHOST:'127.0.0.1',PGPORT:String(port),PGUSER:'postgres',PGPASSWORD:password,PGDATABASE:'postgres'};
   const migrate=()=>exec(process.execPath,['dist/database/migrate.js'],{env:dbEnv});
   await Promise.all([migrate(),migrate()]);
-  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,2);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,3);
   // An incompatible legacy schema must fail without recording or half-applying a migration.
   await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE TABLE easyopen_users(id uuid PRIMARY KEY)');
   await assert.rejects(migrate);
@@ -41,7 +41,7 @@ try{
   const user=(await db.query("INSERT INTO easyopen_users(google_subject,email) VALUES('qa','qa@example.invalid') RETURNING id")).rows[0];
   await migrate();await migrate();
   assert.equal((await db.query('SELECT id FROM easyopen_users WHERE id=$1',[user.id])).rowCount,1);
-  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,2);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,3);
   const orm=new DataSource({type:'postgres',host:'127.0.0.1',port,username:'postgres',password,database:'postgres',entities,synchronize:false});
   await orm.initialize();
   try{
@@ -110,9 +110,9 @@ try{
   assert.equal((await request('/v1/admin/users',{headers:{authorization:'Bearer '+token}})).status,403);
   const adminPage=await request('/admin',{headers:adminHeaders});
   assert.equal(adminPage.status,200);
-  assert.match(await adminPage.text(),/Jellyfin Plus 수동 권한/);
+  assert.match(await adminPage.text(),/Jellyfin 호스팅/);
   const memberPage=await request('/admin',{headers:{cookie:'easyopen_session='+browserToken}});
-  assert.doesNotMatch(await memberPage.text(),/Jellyfin Plus 수동 권한/);
+  assert.doesNotMatch(await memberPage.text(),/Jellyfin 호스팅/);
   const grantPath='/v1/admin/users/'+user.id+'/entitlements/commercial:jellyfin-plus';
   assert.equal((await request(grantPath,{method:'PUT',headers:{...adminHeaders,origin:'https://attacker.invalid'},body:JSON.stringify({active:true})})).status,403);
   assert.equal((await request(grantPath,{method:'PUT',headers:{cookie:'easyopen_session='+browserToken,origin:publicOrigin,'content-type':'application/json'},body:JSON.stringify({active:true})})).status,403);
@@ -124,15 +124,77 @@ try{
   }
   assert.equal((await request(grantPath,{method:'PUT',headers:adminHeaders,body:JSON.stringify({active:true,endsAt:'2000-01-01T00:00:00Z'})})).status,200);
   assert.deepEqual((await (await request('/v1/auth/device/session',{headers})).json()).entitlements,[]);
+  const hostingPath='/v1/auth/device/jellyfin-hosting';
+  const memberHeaders={cookie:'easyopen_session='+browserToken};
+  const assign=(id,slug,overrides={})=>request(`/v1/admin/users/${id}/jellyfin-hosting`,{
+    method:'PUT',headers:{...adminHeaders,...overrides},body:JSON.stringify({slug}),
+  });
+  const getHosting=async auth=>{
+    const response=await request(hostingPath,{headers:auth});
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    return (await response.json()).url;
+  };
+  assert.equal((await request(hostingPath)).status,401);
+  assert.equal((await request(hostingPath,{headers:{authorization:token}})).status,401);
+  assert.equal((await request('/v1/admin/jellyfin-hosting',{headers:memberHeaders})).status,403);
+  assert.equal(await getHosting(headers),null);
+  assert.equal((await assign(user.id,'qa-tenant',{origin:'https://attacker.invalid'})).status,403);
+  assert.equal((await assign(user.id,'qa-tenant',memberHeaders)).status,403);
+  for(const slug of ['https://untrusted.invalid','nested.server','QA','',undefined]){
+    assert.equal((await assign(user.id,slug)).status,400);
+  }
+  const otherMember=(await db.query("INSERT INTO easyopen_users(google_subject,email) VALUES('qa-other','other@example.invalid') RETURNING id")).rows[0];
+  const otherToken=randomBytes(32).toString('hex');
+  await db.query("INSERT INTO easyopen_device_sessions(token_hash,user_id,expires_at) VALUES ($1,$2,now()+interval '1 hour')",[hash(otherToken),otherMember.id]);
+  const otherHeaders={authorization:'Bearer '+otherToken};
+  const resultsForSlug=await Promise.all([assign(user.id,'qa-tenant'),assign(otherMember.id,'qa-tenant')]);
+  assert.deepEqual(resultsForSlug.map(result=>result.status).sort(),[200,409]);
+  const [hostedUser,freeUser,hostedHeaders,freeHeaders]=resultsForSlug[0].ok
+    ?[user,otherMember,headers,otherHeaders]:[otherMember,user,otherHeaders,headers];
+  const hostedOrigin='https://qa-tenant.jellyfin.mano.io.kr';
+  assert.equal(await getHosting(hostedHeaders),hostedOrigin);
+  assert.equal(await getHosting(freeHeaders),null);
+  assert.equal((await assign(hostedUser.id,'another-server')).status,409);
+  assert.equal((await assign(hostedUser.id,'qa-tenant')).status,200);
+  let active=(await (await request('/v1/admin/jellyfin-hosting',{headers:adminHeaders})).json()).assignments;
+  assert.deepEqual(active,[{userId:hostedUser.id,slug:'qa-tenant',active:true}]);
+  if(hostedUser.id===user.id){
+    assert.equal((await (await request('/v1/me/jellyfin-hosting',{headers:memberHeaders})).json()).url,hostedOrigin);
+    const purchases=await request('/workspace/purchases',{headers:memberHeaders});
+    assert.match(await purchases.text(),/Jellyfin 호스팅/);
+  }
+  assert.equal((await assign(hostedUser.id,null)).status,200);
+  assert.equal((await assign(hostedUser.id,null)).status,200);
+  assert.equal(await getHosting(hostedHeaders),null);
+  assert.equal((await assign(freeUser.id,'qa-tenant')).status,409);
+  assert.equal((await assign(hostedUser.id,'qa-tenant')).status,200);
+  assert.equal(await getHosting(hostedHeaders),hostedOrigin);
+  assert.equal((await assign(freeUser.id,'qa-other-tenant')).status,200);
+  assert.equal(await getHosting(freeHeaders),'https://qa-other-tenant.jellyfin.mano.io.kr');
+  assert.equal(await getHosting(hostedHeaders),hostedOrigin);
+  active=(await (await request('/v1/admin/jellyfin-hosting',{headers:adminHeaders})).json()).assignments;
+  assert.equal(active.length,2);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM easyopen_audit_events WHERE action='jellyfin_hosting.assign'")).rows[0].count,3);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM easyopen_audit_events WHERE action='jellyfin_hosting.revoke'")).rows[0].count,1);
+  await db.query('ALTER TABLE easyopen_jellyfin_hosting RENAME TO qa_jellyfin_hosting');
+  try{
+    assert.equal((await request('/v1/auth/device/session',{headers})).status,200);
+    assert.equal((await request(hostingPath,{headers})).status,503);
+  }finally{await db.query('ALTER TABLE qa_jellyfin_hosting RENAME TO easyopen_jellyfin_hosting');}
   assert.equal((await request('/v1/auth/device/session',{method:'DELETE',headers})).status,200);
   assert.equal((await request('/v1/auth/device/session',{headers})).status,401);
+  assert.equal((await request(hostingPath,{headers})).status,401);
+  await db.query('DELETE FROM easyopen_users WHERE id=$1',[otherMember.id]);
+  const archivedSlug=hostedUser.id===otherMember.id?'qa-tenant':'qa-other-tenant';
+  assert.equal((await assign(adminUser.id,archivedSlug)).status,409);
   const billing=await post('/v1/billing/checkout-sessions',{},adminHeaders);assert.equal(billing.status,503);assert.equal((await billing.json()).error,'billing_provider_not_configured');
   const records=(await db.query('SELECT device_hash,user_code_hash FROM easyopen_device_requests')).rows;assert.ok(!JSON.stringify(records).includes(a.deviceCode));assert.ok(!JSON.stringify(records).includes(a.userCode));
   const loggedIn=await request('/workspace/purchases',{headers:{cookie:'easyopen_session='+browserToken}});assert.equal(loggedIn.status,200);assert.ok((await loggedIn.text()).includes('qa@example.invalid'));
   const adminDenied=await request('/v1/admin/users',{headers:{cookie:'easyopen_session='+browserToken}});assert.equal(adminDenied.status,403);
   const fakeState=await request('/v1/auth/google/callback?code=unused&state=malformed',{headers:{cookie:'easyopen_oauth_state=malformed'}});assert.equal(fakeState.status,400);
   if(process.env.EASYOPEN_UI_NODE){const result=await exec(process.env.EASYOPEN_UI_NODE,['scripts/verify-workspace-ui.mjs'],{cwd:new URL('../../../',import.meta.url),env:{...process.env,EASYOPEN_ACCOUNT_WEB_NODE:process.execPath},timeout:60000});console.log(result.stdout.trim());}
-  console.log('PASS: migration, pending/slow polling, authenticated approval, CSRF rejection, concurrent single-use exchange, hashed storage, account/entitlements, revocation and expiry.');
+  console.log('PASS: migration, device approval and revocation, entitlements, concurrent hosting assignment, isolation, release and retention.');
 }finally{
   if(web){web.kill('SIGTERM');await new Promise(resolve=>{if(web.exitCode!==null)return resolve();web.once('exit',resolve);});}
   if(server){server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null||web.exitCode!==null)return resolve();server.once('exit',resolve);});}
