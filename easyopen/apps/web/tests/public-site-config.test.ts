@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import sitemap from '../src/app/sitemap';
 
@@ -49,4 +50,14 @@ test('미리보기 주소는 색인하지 않고 해시된 Next 자산만 장기
   assert.match(headers, /X-Robots-Tag: noindex, nofollow/);
   assert.match(headers, /\/_next\/static\/\*/);
   assert.match(headers, /Cache-Control: public, max-age=31536000, immutable/);
+});
+
+test('Wrangler 미리보기는 GHSA-37g9-w4hg-h9qr가 수정된 ws를 사용', () => {
+  const require = createRequire(import.meta.url);
+  const fromWrangler = createRequire(require.resolve('wrangler'));
+  const fromMiniflare = createRequire(fromWrangler.resolve('miniflare'));
+  const { version } = fromMiniflare('ws/package.json') as { version: string };
+  const [major, minor] = version.split('.').map(Number);
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.ok(major > 8 || (major === 8 && minor >= 23), `Miniflare resolves ws@${version}`);
 });

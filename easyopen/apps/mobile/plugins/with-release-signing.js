@@ -26,7 +26,10 @@ function addReleaseSigning(contents) {
       throw new Error('Android release buildType was not found');
     }
 
-    next = next.replace(releaseBlock, '$1signingConfig signingConfigs.release');
+    next = next.replace(
+      releaseBlock,
+      '$1signingConfig(System.getenv("EASYOPEN_ANDROID_INTERNAL_BUILD") == "1" ? signingConfigs.debug : signingConfigs.release)',
+    );
     return next;
 }
 

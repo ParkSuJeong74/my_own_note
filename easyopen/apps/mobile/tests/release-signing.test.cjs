@@ -28,7 +28,7 @@ test('release 빌드는 CI 환경 변수로 전달된 키스토어를 사용', (
   assert.match(result, /storeFile file\(easyOpenKeystorePath\)/);
   assert.match(result, /storePassword System\.getenv\("EASYOPEN_KEYSTORE_PASSWORD"\)/);
   assert.match(result, /keyAlias System\.getenv\("EASYOPEN_KEY_ALIAS"\)/);
-  assert.match(result, /release \{\s+signingConfig signingConfigs\.release/);
+  assert.match(result, /release \{\s+signingConfig\(System\.getenv\("EASYOPEN_ANDROID_INTERNAL_BUILD"\) == "1" \? signingConfigs\.debug : signingConfigs\.release\)/);
   assert.match(result, /debug \{\s+signingConfig signingConfigs\.debug/);
 });
 

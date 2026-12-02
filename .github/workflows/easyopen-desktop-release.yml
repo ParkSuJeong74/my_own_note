@@ -190,7 +190,7 @@ jobs:
   package-android:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_scope != 'macos')
     env:
-      EASYOPEN_EAS_PROJECT_ID: ${{ vars.EASYOPEN_EAS_PROJECT_ID }}
+      EASYOPEN_EAS_PROJECT_ID: ${{ inputs.publish && vars.EASYOPEN_EAS_PROJECT_ID || '' }}
     needs: release-metadata
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -297,13 +297,32 @@ jobs:
           test -n "$expected_fingerprint"
           test "$bundle_fingerprint" = "$expected_fingerprint"
 
-      - name: Build internal debug APK
+      - name: Build internal APK with embedded app
         if: ${{ !inputs.publish }}
         shell: bash
+        env:
+          EASYOPEN_ANDROID_INTERNAL_BUILD: "1"
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify embedded Android app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          editor = Path("assets/opensource/klecks.html").read_bytes()
+          with ZipFile("android/app/build/outputs/apk/release/app-release.apk") as apk:
+              if apk.getinfo("assets/index.android.bundle").file_size == 0:
+                  raise SystemExit("Android JS bundle is empty")
+              if not any(
+                  entry.file_size == len(editor) and apk.read(entry) == editor
+                  for entry in apk.infolist()
+              ):
+                  raise SystemExit("Android APK is missing the offline Klecks editor")
+          PY
 
       - name: Name Android packages
         shell: bash
@@ -314,7 +333,7 @@ jobs:
             mv android/app/build/outputs/apk/release/app-release.apk "EasyOpen-Android-${RELEASE_TAG#easyopen-v}.apk"
             mv android/app/build/outputs/bundle/release/app-release.aab "EasyOpen-Android-${RELEASE_TAG#easyopen-v}-play.aab"
           else
-            mv android/app/build/outputs/apk/debug/app-debug.apk "EasyOpen-Android-${RELEASE_TAG#easyopen-v}-internal-debug.apk"
+            mv android/app/build/outputs/apk/release/app-release.apk "EasyOpen-Android-${RELEASE_TAG#easyopen-v}-internal-debug.apk"
           fi
 
       - name: Record android build provenance

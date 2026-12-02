@@ -52,6 +52,26 @@ test('Android packaging requires Expo compatibility before prebuild or signing a
  }
 });
 
+test('Android test packages embed the app and offline editor without enabling production updates', () => {
+ const android = app.jobs['package-android'];
+ const build = android.steps.find(step => step.name === 'Build internal APK with embedded app');
+ const verify = android.steps.find(step => step.name === 'Verify embedded Android app');
+ const upload = android.steps.find(step => step.name === 'Upload Android packages');
+ assert.equal(enabled(build.if, 'push'), true);
+ assert.equal(enabled(build.if, 'workflow_dispatch', 'android', true), false);
+ assert.equal(build.env.EASYOPEN_ANDROID_INTERNAL_BUILD, '1');
+ assert.match(build.run, /gradlew assembleRelease --no-daemon/);
+ const updateProject = android.env.EASYOPEN_EAS_PROJECT_ID.replace(/^\s*\$\{\{\s*|\s*\}\}\s*$/g, '');
+ const vars = {EASYOPEN_EAS_PROJECT_ID: 'published-project'};
+ assert.equal(vm.runInNewContext(updateProject, {vars, inputs: {publish: false}}), '');
+ assert.equal(vm.runInNewContext(updateProject, {vars, inputs: {publish: true}}), vars.EASYOPEN_EAS_PROJECT_ID);
+ assert.ok(android.steps.indexOf(verify) > android.steps.indexOf(build));
+ assert.ok(android.steps.indexOf(verify) < android.steps.indexOf(upload));
+ assert.equal(verify.if, undefined);
+ assert.match(verify.run, /assets\/index\.android\.bundle/);
+ assert.match(verify.run, /assets\/opensource\/klecks\.html/);
+});
+
 test('candidate requires every selected platform, including automatic builds',()=>{
  const condition=app.jobs['prepare-release-assets'].if;
  assert.equal(enabled(condition,'push'),true);

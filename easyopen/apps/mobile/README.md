@@ -30,8 +30,9 @@ Windows 빌드 도구의 간접 의존성인 `cross-spawn`은 `7.1.2`로 잠급�
 통합 GitHub Actions 워크플로는 Expo prebuild 후 Android APK·Google Play용 AAB와 Desktop 패키지를 만듭니다.
 Android 패키징은 `npm ci`로 설치한 Expo 의존성의 호환성을 검증한 뒤 서명 자격 증명 조회와 prebuild를 진행합니다.
 로컬에서는 `npx --no-install expo install --check`로 같은 검사를 실행합니다. Expo 또는 네이티브 모듈 변경은 새 APK·AAB·IPA로 검증합니다.
-기본 `publish=false`는 Android debug key로 서명한 개인 실기기용 APK와 Desktop 후보 및 `SHA256SUMS.txt`를 Actions 검증 아티팩트로만 남기며 태그나
-GitHub Release를 만들지 않습니다. `master`에서 `publish=true`를 명시한 경우에만 같은 파일을
+기본 `publish=false`는 앱 번들이 내장된 Android release APK에 debug key로 서명해 실기기에서 사용할 수 있게 만듭니다.
+테스트 APK는 Expo 자동 업데이트를 끄고 Metro 없이 시작합니다. 업로드 전에 앱 번들과 오프라인 Klecks 파일이 APK에 포함됐는지 확인합니다.
+테스트 APK와 Desktop 후보 및 `SHA256SUMS.txt`는 Actions 검증 아티팩트로 남깁니다. `master`에서 `publish=true`를 명시한 경우에만 공개 패키지를
 공개 prerelease에 첨부하고 태그를 만들며, 이때만 Doppler `mano/prd`에 다음 값이 모두 필요합니다.
 
 - `EASYOPEN_ANDROID_KEYSTORE_BASE64`
@@ -45,7 +46,7 @@ Play Console 후보만 만들 때는 workflow의 `release_scope`를 `android`, `
 
 키스토어 원본과 비밀번호를 저장소나 문서에 커밋하지 않습니다. 동일 패키지의 업데이트에는
 같은 서명키가 계속 필요하므로 별도 암호화 백업과 접근 복구 절차를 마련해야 합니다.
-debug APK는 첫 연결·재생 검증에만 사용하며 공개 배포나 release APK의 업데이트 시험에 사용하지 않습니다.
+테스트 APK를 설치해 오프라인 Klecks 실행·PNG 저장 및 Jellyfin 연결·재생을 확인합니다. 공개 APK에서 업데이트를 검증할 때는 공개 APK의 서명키와 일치하는 새 빌드를 사용합니다.
 
 GitHub Actions에는 위 네 값을 각각 복사하지 않습니다. `mano/prd` config에 대한 read-only Doppler
 Service Token만 repository secret `DOPPLER_TOKEN`으로 등록하며, workflow가 필요한 네 값만 실행 중
