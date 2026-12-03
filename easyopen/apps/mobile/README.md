@@ -107,7 +107,7 @@ Google Play에서 설치한 EasyOpen을 열면 Play가 제공하는 새 버전�
 klecks_checkout=/path/to/klecks
 git clone https://github.com/bitbof/klecks.git "$klecks_checkout"
 git -C "$klecks_checkout" checkout --detach b86ba7d0edb2c48ad21ca58aae4775fccf329632
-npm --prefix "$klecks_checkout" ci
+npx --yes npm@10.9.4 --prefix "$klecks_checkout" ci
 npm --prefix "$klecks_checkout" run icon:build
 npm --prefix "$klecks_checkout" run lang:build
 npm run bundle:klecks -- "$klecks_checkout"
@@ -136,3 +136,5 @@ npm test
 ## App updates
 
 OTA setup and native build limitations: [OTA-SETUP.md](OTA-SETUP.md). No OTA endpoint is enabled without EASYOPEN_EAS_PROJECT_ID.
+
+The upstream pinned checkout uses an unnamed package manifest; use npm 10.9.4 for its existing lockfile. The EasyOpen app keeps its normal Node/npm runtime. PNG save handles touchend directly so Chromium touch cancellation cannot swallow the save click; synthetic clicks are suppressed to avoid duplicate exports. Browser QA covers touch, mouse and keyboard export.

@@ -35,8 +35,9 @@ async function drawWithTouch(page, canvas) {
  }
 }
 
-async function exportPng(page, button) {
- const [download] = await Promise.all([page.waitForEvent('download'), button.tap()]);
+async function exportPng(page, button, input = 'touch') {
+ const activate = input === 'keyboard' ? () => button.press('Enter') : input === 'mouse' ? () => button.click() : () => button.tap();
+ const [download] = await Promise.all([page.waitForEvent('download'), activate()]);
  assert.match(download.suggestedFilename(), /^Klecks-.*\.png$/);
  const bytes = await readFile(await download.path());
  const ink = await page.evaluate(async base64 => {
@@ -133,6 +134,12 @@ try{
   await page.getByText('PNG 다운로드를 시작했어요.', {exact:true}).waitFor();
   if (width === 390 && process.env.EASYOPEN_SCREENSHOT_DIR) {
    await drawing.download.saveAs(process.env.EASYOPEN_SCREENSHOT_DIR + '/mobile-klecks-sample.png');
+  }
+
+  if (width === 390) {
+   assert.equal((await exportPng(page, savePng, 'mouse')).pixels, drawing.pixels);
+   assert.equal((await exportPng(page, savePng, 'keyboard')).pixels, drawing.pixels);
+   checks += 2;
   }
 
   const [undo, redo] = [editor.getByRole('button', {name: /^(실행 취소|Undo)$/}), editor.getByRole('button', {name: /^(다시 실행|Redo)$/})];

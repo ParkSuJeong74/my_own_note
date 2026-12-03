@@ -9,6 +9,21 @@ const saveButton = document.createElement('button');
 saveButton.className = 'easyopen-save';
 saveButton.type = 'button';
 saveButton.addEventListener('click', () => document.querySelector('.toolspace-row-button__submit')?.click());
+// The editor may cancel the compatibility click after touchend on Chromium.
+// Handle one completed touch and suppress that synthetic click to export once.
+saveButton.addEventListener('touchend', event => {
+  if (event.touches.length || event.changedTouches.length !== 1) return;
+  event.preventDefault();
+  event.stopPropagation();
+  saveButton.click();
+}, {passive: false});
+// Button activation must not also trigger the editor's canvas shortcuts.
+for (const type of ['keydown', 'keyup']) {
+  saveButton.addEventListener(type, event => {
+    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+  });
+}
+
 
 function send(message) {
   if (native) native.postMessage(JSON.stringify(message));
