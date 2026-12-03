@@ -1,4 +1,5 @@
 import {EmbedWrapper} from '@klecks/app/script/embed/bootstrap/embed-wrapper';
+import {showLicensesDialog} from '@klecks/app/script/klecks/ui/modals/licenses-dialog/show-licenses-dialog';
 import '@klecks/app/style/embed.scss';
 import help from '@klecks/help.html';
 
@@ -27,6 +28,11 @@ function downloadPng(blob) {
 
 const info = document.createElement('div');
 info.textContent = 'Klecks © bitbof · MIT · github.com/bitbof/klecks';
+const licenses = document.createElement('button');
+licenses.type = 'button';
+licenses.className = 'kl-button';
+licenses.addEventListener('click', () => showLicensesDialog());
+info.append(document.createElement('br'), licenses);
 const klecks = new EmbedWrapper({
   aboutEl: info,
   embedUrl: 'about:blank',
@@ -107,7 +113,9 @@ const loading = new MutationObserver(() => {
     send({type: 'load-error'});
   } else if (!document.getElementById('loading-screen') && document.querySelector('canvas')) {
     loading.disconnect();
-    saveButton.textContent = document.documentElement.lang === 'ko' ? 'PNG 저장' : 'Save PNG';
+    const korean = document.documentElement.lang === 'ko';
+    saveButton.textContent = korean ? 'PNG 저장' : 'Save PNG';
+    licenses.textContent = korean ? '오픈소스 라이선스' : 'Open-source licenses';
     document.body.append(saveButton);
     send({type: 'ready'});
   }

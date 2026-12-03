@@ -101,7 +101,7 @@ try {
 
   await psql('postgres', ['-c', 'CREATE DATABASE fresh_qa']);
   await migrate('fresh_qa');
-  assert.equal(await psql('fresh_qa', ['-c', 'SELECT count(*) FROM easyopen_migrations']), '3');
+  assert.equal(await psql('fresh_qa', ['-c', 'SELECT count(*) FROM easyopen_migrations']), '4');
   assert.equal(await psql('fresh_qa', ['-c', 'SELECT count(*) FROM easyopen_jellyfin_hosting']), '0');
 
   for (const migration of ['001-initial.sql', '002-device-sessions.sql']) {
@@ -124,7 +124,7 @@ try {
   `]);
   await migrate('postgres');
   await migrate('postgres');
-  assert.equal(await psql('postgres', ['-c', 'SELECT count(*) FROM easyopen_migrations']), '3');
+  assert.equal(await psql('postgres', ['-c', 'SELECT count(*) FROM easyopen_migrations']), '4');
   assert.equal(await psql('postgres', ['-c', 'SELECT count(*) FROM easyopen_users']), '2');
 
   const server = await create('server', [

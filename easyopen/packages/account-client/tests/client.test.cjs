@@ -1,8 +1,12 @@
-const assert=require('node:assert/strict');const test=require('node:test');const {AccountClient,hostedJellyfinOrigin,isHostedJellyfinNavigation}=require('../index.cjs');
+const assert=require('node:assert/strict');const test=require('node:test');const {ACCOUNT_DELETION_URL,AccountClient,hostedJellyfinOrigin,isHostedJellyfinNavigation}=require('../index.cjs');
 const secret='a'.repeat(64),token='b'.repeat(64);
 function fixture(responses){let stored=null;const calls=[];const storage={async ready(){},async get(){return stored;},async set(t){stored=t;},async clear(){stored=null;}};const client=new AccountClient(storage,'desktop',async(url,options)=>{assert.ok(url.startsWith('https://easyopen-api.mano.io.kr/'));assert.equal(options.redirect,'error');calls.push({url,options});const next=responses.shift();if(next instanceof Error)throw next;return new Response(JSON.stringify(next.body),{status:next.status??200});});return {client,storage,calls,getStored:()=>stored};}
 const start={body:{deviceCode:secret,userCode:'ABCD-1234-5678'}};
 const hostingOrigin='https://qa-tenant.jellyfin.mano.io.kr';
+
+test('account deletion has a fixed HTTPS entry point without a token or return path',()=>{
+ assert.equal(ACCOUNT_DELETION_URL,'https://easyopen-api.mano.io.kr/workspace/delete-account');
+});
 
 test('hosting opens only the freshly assigned HTTPS origin and never caches access',async()=>{
  const f=fixture([{body:{url:hostingOrigin}},{body:{url:null}},new Error('offline'),{status:401,body:{error:'unauthorized'}}]);

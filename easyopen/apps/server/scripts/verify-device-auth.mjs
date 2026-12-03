@@ -5,6 +5,7 @@ import {entities} from '../dist/database/entities.js';
 import {AccountService} from '../dist/accounts/account.service.js';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
+import {createRequire} from 'node:module';
 import {promisify} from 'node:util';
 import {randomBytes,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -29,7 +30,7 @@ try{
   const dbEnv={...process.env,PGHOST:'127.0.0.1',PGPORT:String(port),PGUSER:'postgres',PGPASSWORD:password,PGDATABASE:'postgres'};
   const migrate=()=>exec(process.execPath,['dist/database/migrate.js'],{env:dbEnv});
   await Promise.all([migrate(),migrate()]);
-  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,3);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,4);
   // An incompatible legacy schema must fail without recording or half-applying a migration.
   await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE TABLE easyopen_users(id uuid PRIMARY KEY)');
   await assert.rejects(migrate);
@@ -41,7 +42,15 @@ try{
   const user=(await db.query("INSERT INTO easyopen_users(google_subject,email) VALUES('qa','qa@example.invalid') RETURNING id")).rows[0];
   await migrate();await migrate();
   assert.equal((await db.query('SELECT id FROM easyopen_users WHERE id=$1',[user.id])).rowCount,1);
-  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,3);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM easyopen_migrations')).rows[0].count,4);
+  // Re-run the additive cleanup migration against the production predecessor with an existing assignment.
+  await db.query(`INSERT INTO easyopen_jellyfin_hosting(slug,user_id) VALUES('qa-existing',$1)`,[user.id]);
+  await db.query(`ALTER TABLE easyopen_jellyfin_hosting DROP COLUMN cleanup_completed_at;
+    DELETE FROM easyopen_migrations WHERE name='JellyfinHostingCleanup1795392000003'`);
+  await migrate();
+  assert.deepEqual((await db.query(`SELECT user_id,cleanup_completed_at FROM easyopen_jellyfin_hosting WHERE slug='qa-existing'`)).rows,
+    [{user_id:user.id,cleanup_completed_at:null}]);
+  await db.query(`DELETE FROM easyopen_jellyfin_hosting WHERE slug='qa-existing'`);
   const orm=new DataSource({type:'postgres',host:'127.0.0.1',port,username:'postgres',password,database:'postgres',entities,synchronize:false});
   await orm.initialize();
   try{
@@ -73,8 +82,8 @@ try{
   ready=false;for(let i=0;i<80;i++){if(server.exitCode!==null||web.exitCode!==null)throw new Error('QA API failed to start');try{ready=(await request('/api/health')).ok;if(ready)break;}catch{}await delay(250);}assert.ok(ready);
   const start=async()=>{const r=await post('/v1/auth/device/start',{platform:'desktop'});assert.equal(r.status,200);return r.json();};
   const approve=(code,extra={})=>request('/workspace/connect/approve',{method:'POST',headers:{origin:publicOrigin,cookie:'easyopen_session='+browserToken,...extra},body:new URLSearchParams({userCode:code})});
-  for(const path of ['/workspace','/workspace/purchases','/workspace/connect','/admin'])assert.equal((await request(path)).status,200);
-  for(const path of ['/workspace','/workspace/purchases','/workspace/connect','/admin','https://attacker.invalid']){
+  for(const path of ['/workspace','/workspace/purchases','/workspace/connect','/workspace/delete-account','/admin'])assert.equal((await request(path)).status,200);
+  for(const path of ['/workspace','/workspace/purchases','/workspace/connect','/workspace/delete-account','/admin','https://attacker.invalid']){
     const r=await request('/v1/auth/google/start?returnTo='+encodeURIComponent(path));assert.equal(r.status,307);
     const location=new URL(r.headers.get('location'));assert.equal(location.origin,'https://accounts.google.com');assert.equal(location.searchParams.get('redirect_uri'),publicOrigin+'/v1/auth/google/callback');
     const state=location.searchParams.get('state');const payload=JSON.parse(Buffer.from(state.split('.')[1],'base64url').toString());assert.equal(payload.returnTo,path.startsWith('/')?path:'https://easy-open.mano.io.kr');
@@ -185,16 +194,121 @@ try{
   assert.equal((await request('/v1/auth/device/session',{method:'DELETE',headers})).status,200);
   assert.equal((await request('/v1/auth/device/session',{headers})).status,401);
   assert.equal((await request(hostingPath,{headers})).status,401);
-  await db.query('DELETE FROM easyopen_users WHERE id=$1',[otherMember.id]);
   const archivedSlug=hostedUser.id===otherMember.id?'qa-tenant':'qa-other-tenant';
-  assert.equal((await assign(adminUser.id,archivedSlug)).status,409);
   const billing=await post('/v1/billing/checkout-sessions',{},adminHeaders);assert.equal(billing.status,503);assert.equal((await billing.json()).error,'billing_provider_not_configured');
   const records=(await db.query('SELECT device_hash,user_code_hash FROM easyopen_device_requests')).rows;assert.ok(!JSON.stringify(records).includes(a.deviceCode));assert.ok(!JSON.stringify(records).includes(a.userCode));
   const loggedIn=await request('/workspace/purchases',{headers:{cookie:'easyopen_session='+browserToken}});assert.equal(loggedIn.status,200);assert.ok((await loggedIn.text()).includes('qa@example.invalid'));
   const adminDenied=await request('/v1/admin/users',{headers:{cookie:'easyopen_session='+browserToken}});assert.equal(adminDenied.status,403);
   const fakeState=await request('/v1/auth/google/callback?code=unused&state=malformed',{headers:{cookie:'easyopen_oauth_state=malformed'}});assert.equal(fakeState.status,400);
+
+  const deletionPath='/v1/me/account-deletion';
+  const cleanupPath='/v1/admin/jellyfin-hosting/cleanup';
+  const deletionHeaders=async(id,email,age=0)=>({origin:publicOrigin,cookie:'easyopen_session='+await new SignJWT({
+    sub:id,email,verifyAccountDeletion:true,
+  }).setProtectedHeader({alg:'HS256'}).setIssuer('easyopen-account-api').setAudience('easyopen')
+    .setIssuedAt(Math.floor(Date.now()/1000)-age).setExpirationTime('1h').sign(new TextEncoder().encode(secret))});
+  const confirmed={userId:otherMember.id,confirm:true};
+  const verified=await deletionHeaders(otherMember.id,'other@example.invalid');
+  const expiredVerification=await deletionHeaders(otherMember.id,'other@example.invalid',601);
+  assert.match(await (await request('/workspace/delete-account')).text(),/Google 계정 확인하고 계속/);
+  assert.match(await (await request('/workspace/delete-account',{headers:verified})).text(),/계정 영구 삭제/);
+  assert.match(await (await request('/workspace/delete-account',{headers:expiredVerification})).text(),/Google 계정 확인하고 계속/);
+  assert.deepEqual(await (await request(deletionPath)).json(),{session:null,deletionVerified:false});
+  assert.equal((await post(deletionPath,confirmed,otherHeaders)).status,403);
+  assert.equal((await post(deletionPath,confirmed,{...otherHeaders,origin:publicOrigin})).status,401);
+  assert.equal((await post(deletionPath,confirmed,{...verified,origin:'https://attacker.invalid'})).status,403);
+  assert.equal((await post(deletionPath,confirmed,expiredVerification)).status,403);
+  assert.equal((await post(deletionPath,{userId:user.id,confirm:true},verified)).status,403);
+  assert.equal((await post(deletionPath,{userId:user.id,confirm:true},{...memberHeaders,origin:publicOrigin})).status,403);
+  assert.equal((await post(deletionPath,{...confirmed,confirm:false},verified)).status,400);
+
+  await db.query(`INSERT INTO easyopen_subscriptions(user_id,provider,product_key,status)
+    VALUES($1,'fixture','hosting','active')`,[otherMember.id]);
+  assert.equal((await post(deletionPath,confirmed,verified)).status,409);
+  await db.query(`UPDATE easyopen_subscriptions SET status='canceled' WHERE user_id=$1`,[otherMember.id]);
+  const approved=await start();
+  assert.equal((await approve(approved.userCode,verified)).status,200);
+
+  await db.query('ALTER TABLE easyopen_audit_events RENAME TO qa_audit_events');
+  try{assert.equal((await post(deletionPath,confirmed,verified)).status,500);}
+  finally{await db.query('ALTER TABLE qa_audit_events RENAME TO easyopen_audit_events');}
+  assert.equal(await getHosting(otherHeaders),`https://${archivedSlug}.jellyfin.mano.io.kr`);
+  assert.equal((await request('/v1/auth/device/session',{headers:otherHeaders})).status,200);
+
+  const deletions=await Promise.all([post(deletionPath,confirmed,verified),post(deletionPath,confirmed,verified)]);
+  assert.deepEqual(deletions.map(result=>result.status).sort(),[200,401]);
+  const deleted=deletions.find(result=>result.ok);
+  assert.deepEqual(await deleted.json(),{deleted:true,hostingCleanupPending:true});
+  assert.match(deleted.headers.get('set-cookie'),/easyopen_session=;/);
+  assert.deepEqual(await (await request('/v1/me',{headers:verified})).json(),{session:null,admin:false});
+  assert.equal((await request('/v1/auth/device/session',{headers:otherHeaders})).status,401);
+  assert.equal((await request(hostingPath,{headers:otherHeaders})).status,401);
+  assert.equal((await post('/v1/auth/device/exchange',{deviceCode:approved.deviceCode})).status,400);
+  assert.equal((await db.query('SELECT id FROM easyopen_subscriptions WHERE user_id=$1',[otherMember.id])).rowCount,0);
+  assert.equal((await db.query('SELECT id FROM easyopen_audit_events WHERE target_id=$1',[otherMember.id])).rowCount,0);
+  assert.deepEqual((await (await request('/v1/me',{headers:memberHeaders})).json()).session,{userId:user.id,email:'qa@example.invalid'});
+
+  const cleanup=(auth=adminHeaders)=>request(cleanupPath+'/'+archivedSlug,{headers:auth,method:'PUT'});
+  assert.equal((await request(cleanupPath,{headers:memberHeaders})).status,403);
+  assert.equal((await cleanup({...adminHeaders,origin:'https://attacker.invalid'})).status,403);
+  assert.equal((await cleanup({...memberHeaders,origin:publicOrigin})).status,403);
+  const queue=(await (await request(cleanupPath,{headers:adminHeaders})).json()).servers;
+  assert.deepEqual(queue.map(({slug})=>slug),[archivedSlug]);
+  assert.ok(queue[0].revokedAt);
+  assert.match(await (await request('/admin',{headers:adminHeaders})).text(),new RegExp(archivedSlug));
+  const otherSlug=archivedSlug==='qa-tenant'?'qa-other-tenant':'qa-tenant';
+  assert.equal((await request(`${cleanupPath}/${otherSlug}`,{method:'PUT',headers:adminHeaders})).status,404);
+  assert.equal((await cleanup()).status,200);
+  assert.equal((await cleanup()).status,200);
+  assert.deepEqual((await (await request(cleanupPath,{headers:adminHeaders})).json()).servers,[]);
+  assert.equal((await assign(adminUser.id,archivedSlug)).status,409);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM easyopen_audit_events WHERE action='jellyfin_hosting.cleanup'")).rows[0].count,1);
+
+  const verifiedAdmin=await deletionHeaders(adminUser.id,'admin@example.invalid');
+  let deletedAdmin;
+  if(process.env.EASYOPEN_UI_NODE){
+    const require=createRequire(new URL('../../web/package.json',import.meta.url));
+    const {chromium}=require('@playwright/test');
+    const browser=await chromium.launch();
+    try{
+      const page=await browser.newPage({viewport:{width:320,height:760}});
+      await page.context().addCookies([{name:'easyopen_session',value:verifiedAdmin.cookie.split('=')[1],url:origin,httpOnly:true}]);
+      let attempts=0;
+      await page.route(origin+deletionPath,async route=>{
+        if(++attempts===1)return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
+        const response=await route.fetch({headers:{...await route.request().allHeaders(),origin:publicOrigin}});
+        await route.fulfill({response});
+      });
+      await page.goto(origin+'/workspace/delete-account');
+      const confirm=page.getByRole('checkbox',{name:/영구 삭제/});
+      const submit=page.getByRole('button',{name:'계정 영구 삭제'});
+      await confirm.waitFor();
+      assert.equal(await submit.isEnabled(),false);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await confirm.check();
+      await submit.click();
+      await page.getByRole('alert').filter({hasText:'삭제 결과를 확인하지 못했습니다'}).waitFor();
+      const response=page.waitForResponse(result=>result.url()===origin+deletionPath&&result.request().method()==='POST');
+      await submit.click();
+      const saved=await response;
+      deletedAdmin=await saved.json();
+      assert.equal(saved.status(),200,deletedAdmin.error??'Account deletion failed');
+      await page.getByRole('status').filter({hasText:'EasyOpen 계정을 삭제했습니다'}).waitFor();
+      await page.getByRole('link',{name:'내 계정으로 돌아가기'}).click();
+      await page.getByRole('link',{name:'Google로 로그인'}).waitFor();
+      assert.equal(attempts,2);
+    }finally{await browser.close();}
+  }else{
+    const deleteAdmin=await post(deletionPath,{userId:adminUser.id,confirm:true},verifiedAdmin);
+    deletedAdmin=await deleteAdmin.json();
+  }
+  assert.deepEqual(deletedAdmin,{deleted:true,hostingCleanupPending:false});
+  assert.equal((await request('/v1/admin/users',{headers:adminHeaders})).status,403);
+  const retainedGrant=(await db.query(`SELECT source_id FROM easyopen_entitlements WHERE user_id=$1 AND entitlement_key='commercial:jellyfin-plus'`,[user.id])).rows[0];
+  assert.match(retainedGrant.source_id,/^deleted-operator:/);
+  assert.equal((await db.query('SELECT id FROM easyopen_audit_events WHERE actor_user_id=$1',[adminUser.id])).rowCount,0);
   if(process.env.EASYOPEN_UI_NODE){const result=await exec(process.env.EASYOPEN_UI_NODE,['scripts/verify-workspace-ui.mjs'],{cwd:new URL('../../../',import.meta.url),env:{...process.env,EASYOPEN_ACCOUNT_WEB_NODE:process.execPath},timeout:60000});console.log(result.stdout.trim());}
-  console.log('PASS: migration, device approval and revocation, entitlements, concurrent hosting assignment, isolation, release and retention.');
+  console.log('PASS: migrations, device authorization, entitlements, concurrent hosting assignment, account deletion and hosting cleanup.');
 }finally{
   if(web){web.kill('SIGTERM');await new Promise(resolve=>{if(web.exitCode!==null)return resolve();web.once('exit',resolve);});}
   if(server){server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null||web.exitCode!==null)return resolve();server.once('exit',resolve);});}

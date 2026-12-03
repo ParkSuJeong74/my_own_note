@@ -148,6 +148,13 @@ try{
    await help.getByRole('heading', {name: 'About', exact:true}).waitFor();
    assert.equal(await help.locator('a[href^="https:"]').count(), 0);
    await editor.getByRole('button', {name: '도움말 닫기'}).tap();
+   await editor.getByTitle('설정', {exact:true}).tap();
+   await editor.getByRole('button', {name: '오픈소스 라이선스', exact:true}).tap();
+   await editor.getByText('glfx.js by Evan Wallace', {exact:true}).waitFor();
+   const fontNotice=editor.locator('details').filter({hasText:'Font: Diabolik by Camille Wisniewski'});
+   await fontNotice.locator('summary').tap();
+   await fontNotice.getByText(/SIL Open Font License v1\.1/).waitFor();
+   await editor.locator('button.popup-x').tap();
    await editor.getByTitle('레이어', {exact:true}).tap();
    await editor.getByRole('button', {name: '새 레이어', exact:true}).tap();
    await editor.locator('.kl-layer__label', {hasText: /^레이어 \d+$/}).waitFor();

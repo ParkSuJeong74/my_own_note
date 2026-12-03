@@ -23,6 +23,7 @@ const bundledCatalog = publicMobileApps(validateCatalog(list), mobilePlatform);
 
 
 const SERVER_STORAGE_KEY='easyopen.jellyfin.servers.v1';
+const PRIVACY_URL='https://easy-open.mano.io.kr/legal/#app-privacy';
 
 export default function App() {
   const [apps,setApps] = useState<MobileApp[]>(bundledCatalog);
@@ -200,7 +201,13 @@ export default function App() {
 
 
         <Pressable accessibilityRole="button" onPress={()=>switchPage('servers')} style={styles.infoCard}><Text style={styles.infoHeading}>Jellyfin 연결 관리  ›</Text><Text style={styles.infoParagraph}>저장한 서버 {registry.servers.length}개</Text></Pressable>
-        <View style={styles.infoCard}><Text style={styles.infoHeading}>데이터와 개인정보</Text><Text style={styles.infoParagraph}>서버 주소는 이 휴대폰에 저장돼요. Jellyfin 로그인은 서버 화면에서 진행하고, EasyOpen 계정 연결은 브라우저에서 진행해요.</Text></View>
+        <View style={styles.infoCard}>
+          <Text style={styles.infoHeading}>데이터와 개인정보</Text>
+          <Text style={styles.infoParagraph}>서버 주소는 이 휴대폰에 저장돼요. Jellyfin 로그인은 연결한 서버의 화면에서 진행해요.</Text>
+          <Pressable accessibilityRole="link" style={styles.secondaryButton} onPress={()=>{
+            void Linking.openURL(PRIVACY_URL).catch(()=>Alert.alert('열기 실패','개인정보처리방침을 열지 못했어요.'));
+          }}><Text style={styles.secondaryLabel}>개인정보처리방침 ↗</Text></Pressable>
+        </View>
       </View>}
     </ScrollView>
 

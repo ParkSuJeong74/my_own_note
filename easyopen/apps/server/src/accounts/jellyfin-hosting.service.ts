@@ -20,6 +20,26 @@ export class JellyfinHostingService{
   `);
  }
 
+ async listPendingCleanup(){
+  const rows=await this.source.getRepository(JellyfinHostingEntity).find({
+   where:{user_id:IsNull(),cleanup_completed_at:IsNull()},select:{slug:true,revoked_at:true},
+   order:{revoked_at:'ASC',slug:'ASC'},take:200,
+  });
+  return rows.map(row=>({slug:row.slug,revokedAt:row.revoked_at}));
+ }
+
+ async completeCleanup(actorUserId:string,slug:string){
+  return this.source.transaction(async manager=>{
+   const hosting=manager.getRepository(JellyfinHostingEntity);
+   const orphaned={slug,user_id:IsNull()};
+   const result=await hosting.update({...orphaned,cleanup_completed_at:IsNull()},{cleanup_completed_at:new Date()});
+   if(!result.affected)return hosting.existsBy(orphaned);
+   await manager.getRepository(AuditEntity).save({actor_user_id:actorUserId,action:'jellyfin_hosting.cleanup',
+    target_type:'jellyfin_hosting_cleanup',target_id:slug,metadata:{}});
+   return true;
+  });
+ }
+
  async setAssignment(actorUserId:string,userId:string,slug:string|null):Promise<'ok'|'conflict'|'not_found'>{
   if(slug!==null&&!isJellyfinHostingSlug(slug))throw new Error('Invalid Jellyfin hosting ID');
   try{

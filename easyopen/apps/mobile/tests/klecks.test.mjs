@@ -15,6 +15,9 @@ test('the offline editor is tied to a pinned upstream and contains its license a
   assert.ok(html.includes(`${manifest.source}/tree/${manifest.commit}`));
   assert.equal(manifest.license,'MIT');
   assert.match(html,/MIT License[\s\S]+Copyright \(c\) 2026 bitbof/);
+  assert.ok(html.includes('Open-source licenses'));
+  assert.ok(html.includes('SIL OPEN FONT LICENSE'));
+  assert.ok(html.includes('glfx.js by Evan Wallace'));
   assert.match(html,/Content-Security-Policy" content="default-src 'none';[^\"]*connect-src data:[^\"]*form-action 'none'/);
   assert.doesNotMatch(html,/<script src=|<link rel="stylesheet"|klecks-logo\.png|bitbof-logo\.png/);
   assert.ok(!/[ \t]+$/m.test(html), 'The generated bundle should have no trailing spaces');

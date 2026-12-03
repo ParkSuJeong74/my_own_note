@@ -1,4 +1,5 @@
 const ORIGIN='https://easyopen-api.mano.io.kr';
+const ACCOUNT_DELETION_URL=ORIGIN+'/workspace/delete-account';
 const hostingHostname=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.jellyfin\.mano\.io\.kr$/;
 
 function hostedJellyfinOrigin(value){
@@ -78,4 +79,4 @@ class AccountClient{
     this.state={status:'signed-out',email:null,entitlements:[],userCode:null,message:revoked?'앱에서 로그아웃했습니다. 브라우저 로그인은 별도로 유지됩니다.':'이 기기에서 로그아웃했습니다. 서버에 연결하지 못해 서버 세션은 최대 7일간 남을 수 있습니다.'};return this.snapshot();
   });}
 }
-module.exports={AccountClient,hostedJellyfinOrigin,isHostedJellyfinNavigation};
+module.exports={ACCOUNT_DELETION_URL,AccountClient,hostedJellyfinOrigin,isHostedJellyfinNavigation};

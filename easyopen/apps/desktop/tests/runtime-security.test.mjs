@@ -63,3 +63,14 @@ test('EasyOpen lockfiles exclude versions affected by the Windows cross-spawn ad
     }
   }
 });
+
+test('desktop tar 7.x packages include the CVE-2026-140242 fix', () => {
+  const { packages } = packageJson('../package-lock.json');
+  for (const [path, { version }] of Object.entries(packages)) {
+    if (!/(^|\/)node_modules\/tar$/.test(path)) continue;
+
+    const [major, minor, patch] = version.split('.').map(Number);
+    const affected = major === 7 && (minor < 5 || (minor === 5 && patch < 24));
+    assert.ok(Number.isInteger(patch) && !affected, `CVE-2026-140242: ${path} is locked to ${version}`);
+  }
+});

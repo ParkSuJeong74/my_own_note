@@ -1,4 +1,5 @@
 export type AccountState={status:'signed-out'|'pending'|'connected'|'error';email:string|null;entitlements:string[];userCode:string|null;message:string};
+export const ACCOUNT_DELETION_URL:string;
 export type HostedJellyfinResult={status:'ready';origin:string}|{status:'signed-out'|'unassigned'|'unavailable';message:string};
 export function hostedJellyfinOrigin(value:unknown):string|null;
 export function isHostedJellyfinNavigation(origin:string,target:string):boolean;

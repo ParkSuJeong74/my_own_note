@@ -2,7 +2,7 @@
 
 계정·이용 권한·기기 연결·관리자 **화면**만 제공한다. 인증·DB·결제·기기 세션은 `../server`의 NestJS + TypeORM이 담당한다. 공개 주소는 기존 `https://easyopen-api.mano.io.kr`이며 별도 DNS 변경이 필요하지 않다.
 
-- `/workspace`, `/workspace/programs`, `/workspace/purchases`, `/workspace/connect`, `/admin`: Next.js 화면.
+- `/workspace`, `/workspace/programs`, `/workspace/purchases`, `/workspace/connect`, `/workspace/delete-account`, `/admin`: Next.js 화면. 삭제 페이지는 앱과 공개 개인정보 안내에서 직접 열 수 있다.
 - `/v1/**`, `/api/health`, 승인·로그아웃 POST: 내부 NestJS로 rewrite.
 - SSR은 cookie를 내부 backend에 전달한다. 브라우저 세션을 자체 검증하거나 DB에 직접 접속하지 않는다. backend 장애는 로그인 없음으로 숨기지 않고 오류·재시도를 표시한다.
 - 유일한 앱 설정은 `EASYOPEN_BACKEND_ORIGIN`이다. 로컬 기본 `http://127.0.0.1:3001`, Compose는 `http://easyopen-server:3001`. rewrite는 빌드 결과에 포함되므로 Docker build arg와 runtime env를 같게 설정한다.

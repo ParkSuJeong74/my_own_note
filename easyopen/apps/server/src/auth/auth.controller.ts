@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {AuthService} from './auth.service.js';
 import {AccountService} from '../accounts/account.service.js';
-import {authReturnPath} from './auth-destination.js';
+import {ACCOUNT_DELETION_PATH,authReturnPath} from './auth-destination.js';
 import {validateOAuthState} from './oauth-state.js';
 import {OAUTH_STATE_COOKIE,SESSION_COOKIE,secureCookie,signToken} from './session.js';
 const googleKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -33,9 +33,13 @@ export class AuthController{
    const tokens=await tokenResponse.json() as {id_token?:string};if(!tokenResponse.ok||!tokens.id_token)return fail('google_token_exchange_failed',502);
    let payload;try{({payload}=await jwtVerify(tokens.id_token,googleKeys,{issuer:['https://accounts.google.com','accounts.google.com'],audience:config.googleClientId}));}catch{return fail('invalid_google_identity',403);}
    if(payload.nonce!==statePayload.nonce||typeof payload.sub!=='string'||typeof payload.email!=='string'||payload.email_verified!==true)return fail('invalid_google_identity',403);
-   const user=await this.accounts.upsertGoogleUser({subject:payload.sub,email:payload.email,name:typeof payload.name==='string'?payload.name:null,picture:typeof payload.picture==='string'?payload.picture:null});
-   const session=await signToken({sub:user.id,email:user.email},config.sessionSecret,'7d');
    const path=authReturnPath(statePayload.returnTo);
+   const verifyAccountDeletion=path===ACCOUNT_DELETION_PATH;
+   const user=verifyAccountDeletion?await this.accounts.findGoogleUser(payload.sub):await this.accounts.upsertGoogleUser({
+    subject:payload.sub,email:payload.email,name:typeof payload.name==='string'?payload.name:null,picture:typeof payload.picture==='string'?payload.picture:null,
+   });
+   if(!user)return response.clearCookie(OAUTH_STATE_COOKIE,cookie(0)).redirect(303,config.apiOrigin+ACCOUNT_DELETION_PATH+'?status=account-not-found');
+   const session=await signToken({sub:user.id,email:user.email,verifyAccountDeletion},config.sessionSecret,'7d');
    response.cookie(SESSION_COOKIE,session,cookie(604800)).clearCookie(OAUTH_STATE_COOKIE,cookie(0)).redirect(307,path?new URL(path,config.apiOrigin).toString():config.webOrigin);
   }catch{return fail('oauth_signin_unavailable',502);}
  }

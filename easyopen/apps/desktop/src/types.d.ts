@@ -15,6 +15,7 @@ export interface EasyOpenBridge{
  accountLogout():Promise<import('@easyopen/account-client').AccountState>;
  accountVerification():Promise<boolean>;
  accountWorkspace():Promise<boolean>;
+ accountDeletion():Promise<boolean>;
  machine():Promise<Machine>;
  openUpdateGuide():Promise<boolean>;
  appUpdateStatus():Promise<AppUpdateState>;

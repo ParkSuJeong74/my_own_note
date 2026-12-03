@@ -1,5 +1,5 @@
 import {createAccountClient} from './account';
-import {hostedJellyfinOrigin,isHostedJellyfinNavigation} from '@easyopen/account-client';
+import {ACCOUNT_DELETION_URL,hostedJellyfinOrigin,isHostedJellyfinNavigation} from '@easyopen/account-client';
 import {randomUUID} from 'node:crypto';
 import {runMediaFolderCheck} from './jellyfin-plus';
 import {readDesktopJellyfinStatus,type DesktopJellyfinStatus} from './jellyfin-container-status';
@@ -340,7 +340,15 @@ app.whenReady().then(async()=>{
       mediaCheckRunning = false;
     }
   });
-  ipcMain.handle('easyopen:account-state',async e=>{authorize(e);return accountClient.check();});
+  ipcMain.handle('easyopen:account-state',async e=>{
+    authorize(e);
+    const state=await accountClient.check();
+    if(state.status==='signed-out'){
+      hostingRequest++;
+      managedAppWindows.get(hostedJellyfinWindow)?.destroy();
+    }
+    return state;
+  });
   ipcMain.handle('easyopen:account-connect',async e=>{authorize(e);const state=await accountClient.begin();await shell.openExternal('https://easyopen-api.mano.io.kr/workspace/connect');return state;});
   ipcMain.handle('easyopen:account-logout',async e=>{
     authorize(e);
@@ -352,6 +360,11 @@ app.whenReady().then(async()=>{
   ipcMain.handle('easyopen:account-workspace',async e=>{
     authorize(e);
     await shell.openExternal('https://easyopen-api.mano.io.kr/workspace');
+    return true;
+  });
+  ipcMain.handle('easyopen:account-deletion',async e=>{
+    authorize(e);
+    await shell.openExternal(ACCOUNT_DELETION_URL);
     return true;
   });
   ipcMain.handle('easyopen:official',async(e,id:unknown)=>{

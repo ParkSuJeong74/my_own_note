@@ -116,6 +116,34 @@
   color:var(--eo-muted)!important
 }
 
+.destructive {
+  background:#a0253e
+}
+
+.destructive:disabled {
+  cursor:default;
+  opacity:0.55
+}
+
+.confirmation {
+  display:flex;
+  align-items:flex-start;
+  gap:9px;
+  line-height:1.6;
+  margin-top:22px
+}
+
+.confirmation input {
+  flex:none;
+  width:18px;
+  height:18px;
+  margin-top:2px
+}
+
+.accountEmail {
+  overflow-wrap:anywhere
+}
+
 .tag {
   display:inline-block;
   background:#f1edf8;

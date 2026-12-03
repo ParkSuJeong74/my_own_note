@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('easyopen',{
   accountLogout:()=>ipcRenderer.invoke('easyopen:account-logout'),
   accountVerification:()=>ipcRenderer.invoke('easyopen:account-verification'),
   accountWorkspace:()=>ipcRenderer.invoke('easyopen:account-workspace'),
+  accountDeletion:()=>ipcRenderer.invoke('easyopen:account-deletion'),
   machine:()=>ipcRenderer.invoke('easyopen:machine'),
   openUpdateGuide:()=>ipcRenderer.invoke('easyopen:app-update-guide'),
   appUpdateStatus:()=>ipcRenderer.invoke('easyopen:app-update-status'),

@@ -37,6 +37,20 @@ export class JellyfinHostingController{
   catch{return response.status(503).json({error:'hosting_unavailable'});}
  }
 
+ @Get('admin/jellyfin-hosting/cleanup') async pendingCleanup(@Req() request:Request,@Res() response:Response){
+  if(!await this.auth.admin(request))return response.status(403).json({error:'forbidden'});
+  return response.json({servers:await this.hosting.listPendingCleanup()});
+ }
+
+ @Put('admin/jellyfin-hosting/cleanup/:slug') async completeCleanup(@Req() request:Request,@Res() response:Response,@Param('slug') slug:string){
+  if(!this.auth.sameOrigin(request))return response.status(403).json({error:'invalid_origin'});
+  const admin=await this.auth.admin(request);
+  if(!admin)return response.status(403).json({error:'forbidden'});
+  if(!isJellyfinHostingSlug(slug))return response.status(400).json({error:'invalid_server_id'});
+  if(!await this.hosting.completeCleanup(admin.userId,slug))return response.status(404).json({error:'server_not_found'});
+  return response.json({ok:true});
+ }
+
  @Put('admin/users/:id/jellyfin-hosting') async assign(@Req() request:Request,@Res() response:Response,@Param('id') id:string,@Body() body:unknown){
   const admin=await this.auth.admin(request);
   if(!admin)return response.status(403).json({error:'forbidden'});

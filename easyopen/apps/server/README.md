@@ -23,6 +23,7 @@ Compose가 기존 Doppler 변수명을 그대로 사용한다. API/Admin origin�
 - 빈 DB: 계정·기기와 호스팅 배정 테이블을 생성한다.
 - 기존 001 SQL만 적용된 DB: 기존 회원/권한을 보존하고 기기·배정 테이블을 추가한다.
 - 기존 001+002 SQL DB: 기존 스키마를 보존해 적용 이력을 기록하고 호스팅 배정 테이블을 추가한다.
+- 호스팅 배정 테이블이 있는 DB: 기존 배정과 예약된 서버 ID를 보존하고 정리 완료 시각만 추가한다.
 - 재실행: 적용 이력에 있는 migration은 건너뛴다.
 - 호환되지 않는 기존 스키마: 실패하며 중간 migration을 기록/부분 적용하지 않는다. 기존 스키마를 검사해 수동 보정한 뒤 재시도한다.
 
@@ -45,6 +46,14 @@ Compose가 기존 Doppler 변수명을 그대로 사용한다. API/Admin origin�
 
 관리자 화면에서 이미 준비한 회원 전용 서버 ID를 배정한다. 앱은 기기 인증으로 `GET /v1/auth/device/jellyfin-hosting`에서 본인에게 배정된 `https://{서버 ID}.jellyfin.mano.io.kr` 주소를 확인한다. 배정은 세 번째 TypeORM migration에 저장되고 관리자 변경은 감사 이벤트를 남긴다. 배정 해제 뒤에도 서버 ID는 보관된다. 기존 Jellyfin 로그인의 회수는 인스턴스 관리 절차에서 처리한다. 서버 생성·DNS·저장공간·결제는 별도 운영 준비 항목이다.
 
+## 계정 삭제와 호스팅 정리
+
+사용자는 `/workspace/delete-account`에서 기존 Google 계정을 확인한 후 삭제한다. `GET /v1/me/account-deletion`은 현재 브라우저 계정과 삭제 확인 상태를 반환한다. `POST /v1/me/account-deletion`은 동일 출처에서 `{userId, confirm: true}`를 받아 해당 계정의 10분 이내 Google 확인을 검증한다. 갱신 가능성이 있는 구독은 먼저 종료해야 한다.
+
+삭제가 성공하면 회원·기기 연결·권한이 한 트랜잭션에서 제거된다. 기존 브라우저와 기기 세션은 이후 API 요청의 사용자 조회를 통과하지 못한다. 회원과 연결된 감사 기록의 식별자를 제거하고 다른 회원이 가진 권한은 보존한다. 삭제 후 앱과 웹에서 같은 Google 계정으로 일반 가입을 선택하면 새로운 EasyOpen 계정으로 시작한다.
+
+호스팅을 배정받았던 회원이 삭제되면 `/admin`의 **Jellyfin 호스팅 정리**에 예약된 서버 ID가 나타난다. 운영자는 그 인스턴스의 Jellyfin 접근 계정과 세션을 회수하고 합의된 기준에 따라 저장 데이터와 백업을 정리한다. 실제 작업을 마치면 **정리 완료 기록**을 선택한다. `GET /v1/admin/jellyfin-hosting/cleanup`은 대기 서버를 조회하고 `PUT /v1/admin/jellyfin-hosting/cleanup/:slug`는 완료 시각과 감사 기록을 남긴다. 동일 완료 요청을 반복해도 감사 기록은 한 번만 남는다. 서버 ID는 개인정보를 넣지 않은 값으로 배정하며 완료 후에도 재사용할 수 없다.
+
 ## 검증
 
 ```sh
@@ -56,7 +65,7 @@ npm run typecheck
 EASYOPEN_DOCKER_QA=1 npm run verify:integration
 ```
 
-통합 QA는 Compose와 동일한 PostgreSQL digest가 로컬 cache에 있어야 한다. 별도 label/이름/port/container를 사용한다. 빈 DB·동시 migration·migration 실패 transaction·기존 회원 보존·재실행, ORM 회원 upsert/권한 부여·회수/audit 및 실패 rollback, Next proxy/SSR, OAuth 진입·거절·안전 복귀/쿠키, 승인 CSRF·일회 교환·만료·세션 폐기를 확인하고 시험 자원만 정리한다. Google 실제 토큰 교환, 운영 반영과 앱 실기기 왕복은 별도 QA다. 테스트 port 3001/4284가 사용 중이면 먼저 확인한다.
+통합 QA는 Compose와 동일한 PostgreSQL digest가 로컬 cache에 있어야 한다. 별도 label/이름/port/container를 사용한다. 빈 DB·동시 migration·migration 실패 transaction·기존 회원과 배정 보존·재실행, ORM 권한과 감사 기록, Next proxy/SSR, OAuth 복귀, 승인·세션 폐기를 확인하고 시험 자원만 정리한다. 삭제 통합 검증에는 재확인 만료, 잘못된 계정·출처, 진행 중 구독, 동시 삭제, 중간 오류 rollback, 정리 목록·관리자 권한과 서버 ID 보존이 포함된다. Google 실제 토큰 교환, 운영 반영과 앱 실기기 왕복은 별도 QA다. 테스트 port 3001/4284가 사용 중이면 먼저 확인한다.
 
 검증 환경: PostgreSQL 16.16 / Node 22.23.5. npm audit에서 TypeORM의 glob/minimatch CLI 의존성에 moderate 3건이 남아 있다. 자동 patch 수정으로 해소되지 않았으며, 런타임 엔티티·migration은 사용자 입력 glob 없이 명시 배열을 사용한다. 호환 버전 업데이트를 추적한다.
 

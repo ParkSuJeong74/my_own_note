@@ -1,6 +1,6 @@
 import {Injectable,Inject} from '@nestjs/common';
-import {DataSource,IsNull} from 'typeorm';
-import {UserEntity,EntitlementEntity,AuditEntity} from '../database/entities.js';
+import {DataSource,In,IsNull} from 'typeorm';
+import {UserEntity,EntitlementEntity,AuditEntity,JellyfinHostingEntity} from '../database/entities.js';
 @Injectable()
 export class AccountService{
  constructor(@Inject(DataSource) private readonly source:DataSource){}
@@ -8,6 +8,35 @@ export class AccountService{
   const repo=this.source.getRepository(UserEntity);
   await repo.upsert({google_subject:input.subject,email:input.email.toLowerCase(),display_name:input.name,picture_url:input.picture,last_login_at:new Date()},['google_subject']);
   return repo.findOneByOrFail({google_subject:input.subject});
+ }
+ async findGoogleUser(subject:string){return this.source.getRepository(UserEntity).findOneBy({google_subject:subject});}
+ async findSessionUser(id:string){return this.source.getRepository(UserEntity).findOne({where:{id},select:{id:true,email:true}});}
+ async deleteAccount(userId:string){
+  return this.source.transaction(async manager=>{
+   const users=manager.getRepository(UserEntity);
+   const user=await users.findOne({where:{id:userId},select:{id:true},lock:{mode:'pessimistic_write'}});
+   if(!user)return {status:'not_found'} as const;
+
+   const subscriptions=await manager.query<{status:string}[]>(
+    'SELECT status FROM easyopen_subscriptions WHERE user_id=$1 FOR UPDATE',[userId],
+   );
+   if(subscriptions.some(({status})=>['pending','active','past_due'].includes(status))){
+    return {status:'subscription_open'} as const;
+   }
+
+   const hosting=manager.getRepository(JellyfinHostingEntity);
+   const hadHosting=await hosting.existsBy({user_id:userId});
+   if(hadHosting)await hosting.update({user_id:userId,revoked_at:IsNull()},{revoked_at:new Date()});
+
+   await manager.getRepository(AuditEntity).update(
+    {target_id:userId,target_type:In(['user_entitlement','jellyfin_hosting'])},{target_id:'deleted-account'},
+   );
+   // Grants to other members stay in effect without retaining the deleted administrator's ID.
+   await manager.query(`UPDATE easyopen_entitlements SET source_id='deleted-operator:'||id::text
+    WHERE source_type='admin' AND source_id=$1`,[userId]);
+   await users.delete({id:userId});
+   return {status:'deleted',hostingCleanupPending:hadHosting} as const;
+  });
  }
  async listEntitlements(userId:string){return (await this.source.getRepository(EntitlementEntity).findBy({user_id:userId})).map(row=>({key:row.entitlement_key,startsAt:row.starts_at,endsAt:row.ends_at,revokedAt:row.revoked_at}));}
  async listUsers(){return this.source.getRepository(UserEntity).find({select:{id:true,email:true,display_name:true,created_at:true,last_login_at:true},order:{created_at:'DESC'},take:200});}

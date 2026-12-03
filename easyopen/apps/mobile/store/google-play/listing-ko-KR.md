@@ -25,4 +25,8 @@ https://easy-open.mano.io.kr/legal/
 
 ## 개인정보처리방침 URL
 
-https://easy-open.mano.io.kr/legal/
+https://easy-open.mano.io.kr/legal/#app-privacy
+
+## 계정 삭제 URL
+
+https://easyopen-api.mano.io.kr/workspace/delete-account

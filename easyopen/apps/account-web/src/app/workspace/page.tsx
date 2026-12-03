@@ -9,6 +9,7 @@ export default async function WorkspacePage() {
     <section className={styles.card}><h2>{session ? '로그인한 계정' : '구매 권한을 계정에 연결하세요.'}</h2>
       {session ? <><p>{session.email}</p><div className={styles.actions}>
         <Link className={styles.button} href="/workspace/purchases">이용 권한 확인</Link>
+        <Link className={`${styles.button} ${styles.secondary}`} href="/workspace/delete-account">계정 삭제</Link>
         <form action="/workspace/logout" method="post"><button className={styles.button}>로그아웃</button></form>
       </div></> : <><p>Google 계정으로 로그인하면 서버에 등록된 이용 권한을 확인할 수 있어요.</p><a className={styles.button} href="/v1/auth/google/start?returnTo=%2Fworkspace">Google로 로그인</a></>}
     </section>

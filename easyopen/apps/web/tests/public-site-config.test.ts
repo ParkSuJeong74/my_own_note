@@ -45,6 +45,16 @@ test('공개 경로는 홈·다운로드·최소 운영 안내만 색인',()=>{
  for(const removed of ['/about/*','/apps/*','/categories/*','/guides/*','/stats/*'])assert.match(redirects,new RegExp(removed.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
 });
 
+test('공개 개인정보와 Play 제출 자료는 실제 계정 삭제 페이지를 참조',()=>{
+ const legal=readFileSync(new URL('../src/app/legal/page.tsx',import.meta.url),'utf8');
+ const submission=readFileSync(new URL('../../mobile/store/google-play/data-safety.md',import.meta.url),'utf8');
+ const deletion='https://easyopen-api.mano.io.kr/workspace/delete-account';
+ assert.ok(legal.includes(deletion));
+ assert.match(legal,/id="app-privacy"/);
+ assert.ok(submission.includes(deletion));
+ assert.ok(submission.includes('https://easy-open.mano.io.kr/legal/#app-privacy'));
+});
+
 test('미리보기 주소는 색인하지 않고 해시된 Next 자산만 장기 캐시', () => {
   assert.match(headers, /https:\/\/:version\.:subdomain\.workers\.dev\/\*/);
   assert.match(headers, /X-Robots-Tag: noindex, nofollow/);

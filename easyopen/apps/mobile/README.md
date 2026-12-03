@@ -67,6 +67,14 @@ Play App Signing을 활성화한 뒤에는 현재 CI 키를 업로드 키로 일
 
 IPA 설치에는 대상 기기에 맞는 개발 서명이 필요합니다. 본인 기기에서 무료로 테스트하려면 Xcode에서 Personal Team을 선택하고 연결된 아이폰에서 실행할 수 있습니다.
 
+### Apple 배포용 서명 아카이브
+
+계정 소유자가 Apple Developer 팀과 `kr.io.mano.easyopen` 앱을 사용할 수 있는 상태에서 진행합니다. `app.json`의 `ios.buildNumber`를 App Store Connect에 이미 올라간 빌드보다 높은 번호로 지정합니다. GitHub 릴리스는 `0.1.1-beta.2` 형식을 사용하고, 기존 Expo 플러그인이 Apple 아카이브의 마케팅 버전을 `0.1.1`로 기록합니다.
+
+1. 모바일 디렉터리에서 `npm ci`, `npx --no-install expo prebuild --platform ios --no-install`, `pod install --project-directory=ios`를 실행합니다.
+2. `ios/EasyOpen.xcworkspace`를 Xcode에서 엽니다. `EasyOpen` 타깃의 **Signing & Capabilities**에서 Bundle Identifier와 Apple Developer 팀을 확인합니다. **EasyOpen** 스킴과 **Any iOS Device (arm64)** 대상에서 **Product → Archive**를 선택합니다.
+3. Organizer의 **Distribute App**에서 해당 App Store Connect 배포 채널로 서명 아카이브를 전달합니다. 계정 삭제와 개인정보 URL을 심사 자료에 포함하고 소셜 로그인 가이드라인의 적용 여부를 확인합니다. 웹 다운로드에는 실제 발급된 TestFlight 공개 URL만 연결합니다. [Apple 빌드 업로드 안내](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/) · [Apple 로그인 심사 지침](https://developer.apple.com/app-store/review/guidelines/#login-services)
+
 ## Google Play 인앱 업데이트
 
 Google Play에서 설치한 EasyOpen을 열면 Play가 제공하는 새 버전을 확인합니다. 다운로드를 수락하면
@@ -90,7 +98,7 @@ Google Play에서 설치한 EasyOpen을 열면 Play가 제공하는 새 버전�
 
 - 홈이나 찾기에서 `Klecks`를 열어 그림을 그립니다. 도구 패널은 휴대폰 화면에서 접힌 상태로 시작합니다. 도구 버튼으로 브러시·레이어 편집과 도움말을 열 수 있습니다.
 - `PNG 저장`으로 시스템 폴더 선택기를 엽니다. 취소하거나 쓰기에 실패하면 편집을 계속할 수 있습니다. 편집기를 닫을 때 마지막 저장 이후의 변경사항이 있으면 확인합니다. 편집 중인 그림은 화면에 머무르는 동안 유지합니다.
-- EasyOpen 앱에 포함되는 것은 bitbof의 [Klecks Embed 원본 소스](https://github.com/bitbof/klecks/tree/b86ba7d0edb2c48ad21ca58aae4775fccf329632)를 로컬 용도로 빌드한 파일입니다. 작품 저장·도움말을 앱 내 동작으로 연결했습니다. 프로그램은 MIT이고 글꼴·의존성의 고지는 설정에서 확인할 수 있습니다. 배포 권한이 빠진 원본 로고는 번들에서 제외합니다.
+- EasyOpen 앱에 포함되는 것은 bitbof의 Klecks Embed 원본 소스를 로컬 용도로 빌드한 파일입니다. 작품 저장과 도움말은 앱 안에서 열립니다. 프로그램은 MIT이고, 글꼴·의존성의 원문 고지는 Klecks 편집기의 **설정 → 오픈소스 라이선스**에서 오프라인으로 열 수 있습니다. 배포 권한이 빠진 원본 로고는 번들에서 제외합니다. [Klecks Embed 원본](https://github.com/bitbof/klecks/tree/b86ba7d0edb2c48ad21ca58aae4775fccf329632)
 - 네이티브 빌드는 앱 자산에서 번들을 읽습니다. 편집기는 외부 네트워크 요청과 페이지 이동을 차단합니다. 앱의 카탈로그 갱신이 실패해도 그림을 그리고 내보낼 수 있습니다. 휴대폰 실기기까지 검증되기 전에는 카탈로그의 `validated`를 `false`로 둡니다.
 
 ### 고정 원본으로 번들 다시 만들기

@@ -31,13 +31,12 @@ GitHub Actions repository secret에는 Doppler `mano/prd` read-only Service Toke
 
 1. Play Console에서 앱을 만들고 기본 언어를 한국어로 선택
 2. 앱 액세스·광고·콘텐츠 등급·대상 연령·데이터 보안 설문 작성
-3. 개인정보처리방침으로 `https://easy-open.mano.io.kr/legal/` 등록
+3. 앱 콘텐츠의 개인정보처리방침에 `https://easy-open.mano.io.kr/legal/#app-privacy`를 등록하고, 데이터 보안의 데이터 삭제 항목에 `https://easyopen-api.mano.io.kr/workspace/delete-account`를 등록
 4. 내부 테스트 트랙에 AAB 업로드
 5. 테스터 이메일 또는 Google Group 등록
 6. Play App Signing을 사용하는 경우 upload key 인증서 등록 상태 확인
 7. 실제 Android 기기에서 Play 링크 설치→다음 versionCode 업데이트를 검증
 
-Google OAuth client와 계정 API 설정은 Mobile 로그인 UI 구현 완료를 뜻하지 않습니다. 현재 내부 테스트
-설명에는 Jellyfin LAN 연결 등 실제 Mobile 구현만 적고 Google 로그인·결제 지원을 표시하지 않습니다.
+모바일 설정에서 Google 계정 연결과 계정 삭제를 제공합니다. 계정 서버·계정 웹의 삭제 페이지와 공개 개인정보 안내를 먼저 반영한 뒤 제출 자료에 주소를 사용합니다. 이용자에게 제공 중인 카탈로그와 계정 기능을 기준으로 문구와 데이터 보안 답변을 작성합니다.
 
 스토어 스크린샷은 실제 빌드 화면에서 촬영해야 하며 모의 기능 이미지를 만들지 않습니다.
