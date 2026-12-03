@@ -136,3 +136,25 @@ docker inspect easyopen-cosyvoice --format '{{json .State}}'
 ## 작업 공간 디자인 구성
 
 `WorkspaceOverview`는 실제 관리 수/작업 수와 health 확인된 이어서 사용하기를 표시하며 초기·미리보기 상태를 실행 중으로 만들지 않습니다. `ProgramCard`는 출처/라이선스/감지 상태/동작을 분리하고 `DesktopSidebar`는 로컬 작업 메뉴, `AccountPanel`은 기존 main IPC로만 계정 동작을 요청합니다. 표현은 `workspace.css`, 공통 색·타입은 design-tokens를 사용합니다. 상세는 넓은 접근성 dialog이며 focus/Tab/Escape/복귀와 가이드 잘림 검사를 유지합니다.
+
+## Reproducible layout and lifecycle QA
+
+The account/desktop layout check uses a loopback-only signed-out account API fixture.
+It verifies account/admin backend failure and recovery by the retry button, not a
+browser reload. It does not prove real OAuth/native credential storage.
+After building desktop and account-web, run from the repository root:
+```sh
+EASYOPEN_ACCOUNT_WEB_NODE=/path/to/node22 node easyopen/scripts/verify-workspace-ui.mjs
+```
+The EasyOpen Validate workflow runs this and the mobile layout QA as app-screen-qa,
+with screenshots attached as easyopen-app-screen-qa. Linux CI execution is separate
+from local browser checks and Windows/macOS installed-package verification.
+
+For temporary real Docker lifecycle QA, use the desktop runtime with tsx:
+```sh
+cd easyopen/apps/desktop
+EASYOPEN_DOCKER_QA=1 node --import tsx ../../scripts/verify-jellyfin-lifecycle.mjs
+```
+Only the approved cached image digest and uniquely labelled temporary resources
+are used. Install/health/read-only media/stop/start/restart/removal and retained
+config/cache/media are checked. The script cleans up only its own QA resources.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -10,11 +11,20 @@ const accountWebDirectory = fileURLToPath(new URL('../apps/account-web/', import
 const desktopDirectory = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
 const servers = [];
 let browser;
+let backendAvailable = true;
+// A local signed-out API fixture keeps layout QA independent from production
+// accounts. Real auth/device flows are verified by server integration tests.
+const backend = createServer((request, response) => {
+  response.setHeader('content-type', 'application/json');
+  if (!backendAvailable) {response.writeHead(503);response.end('{"error":"qa-unavailable"}');return;}
+  if (request.url === '/v1/me') {response.end('{"session":null,"admin":false}');return;}
+  response.writeHead(404);response.end('{"error":"unexpected-qa-route"}');
+});
 
-function start(directory, command, args) {
-  const process = spawn(command, args, {cwd: directory, stdio: 'ignore'});
-  servers.push(process);
-  return process;
+function start(directory, command, args, environment = {}) {
+  const child = spawn(command, args, {cwd: directory, stdio: 'ignore', env: {...process.env, ...environment}});
+  servers.push(child);
+  return child;
 }
 
 async function ready(url, process) {
@@ -44,8 +54,10 @@ async function doubleTextSize(page, selector = 'body *') {
 }
 
 try {
+  await new Promise((resolve, reject) => {backend.once('error', reject);backend.listen(0, '127.0.0.1', resolve);});
+  const backendOrigin = 'http://127.0.0.1:' + backend.address().port;
   const webNode = process.env.EASYOPEN_ACCOUNT_WEB_NODE || process.env.EASYOPEN_API_NODE || process.execPath;
-  const accountWeb = start(accountWebDirectory, webNode, [accountWebDirectory + '/node_modules/next/dist/bin/next', 'start', '-p', '4281']);
+  const accountWeb = start(accountWebDirectory, webNode, [accountWebDirectory + '/node_modules/next/dist/bin/next', 'start', '-p', '4281'], {EASYOPEN_BACKEND_ORIGIN: backendOrigin});
   const desktop = start(desktopDirectory, process.execPath, [desktopDirectory + '/node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4282', '--strictPort']);
   await Promise.all([
     ready('http://127.0.0.1:4281/workspace', accountWeb),
@@ -80,6 +92,26 @@ try {
     await page.close();
   }
 
+  const outage = await browser.newPage({viewport: {width: 390, height: 900}});
+  backendAvailable = false;
+  await outage.goto('http://127.0.0.1:4281/workspace');
+  await outage.locator('section[role="alert"]').waitFor();
+  await outage.getByRole('button', {name: '다시 시도', exact: true}).waitFor();
+  assert.equal(await outage.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  backendAvailable = true;
+  await outage.getByRole('button', {name: '다시 시도', exact: true}).click();
+  await outage.getByRole('heading', {name: '내 계정', exact: true}).waitFor();
+  await outage.close();
+  screens += 2;
+  const adminOutage = await browser.newPage({viewport: {width: 390, height: 900}});
+  backendAvailable = false;
+  await adminOutage.goto('http://127.0.0.1:4281/admin');
+  await adminOutage.locator('main[role="alert"]').waitFor();
+  backendAvailable = true;
+  await adminOutage.getByRole('button', {name: '다시 시도', exact: true}).click();
+  await adminOutage.getByRole('heading', {name: '관리자 로그인', exact: true}).waitFor();
+  await adminOutage.close();
+  screens += 2;
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -164,4 +196,6 @@ try {
 } finally {
   if (browser) await browser.close();
   for (const process of servers) process.kill();
+  backend.closeAllConnections();
+  await new Promise(resolve => backend.close(resolve));
 }

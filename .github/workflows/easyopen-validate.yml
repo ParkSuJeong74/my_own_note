@@ -11,7 +11,9 @@ on:
       - "easyopen/apps/desktop/**"
       - "easyopen/apps/mobile/**"
       - "easyopen/packages/account-client/**"
-      - "easyopen/scripts/write-build-info.mjs"
+      - "easyopen/scripts/**"
+      - "easyopen/apps/account-web/**"
+      - "easyopen/packages/design-tokens/**"
       - "easyopen/scripts/tests/app-build-workflows.test.mjs"
       - "easyopen/apps/catalog/**"
       - "easyopen/containers/**"
@@ -23,7 +25,9 @@ on:
       - "easyopen/apps/desktop/**"
       - "easyopen/apps/mobile/**"
       - "easyopen/packages/account-client/**"
-      - "easyopen/scripts/write-build-info.mjs"
+      - "easyopen/scripts/**"
+      - "easyopen/apps/account-web/**"
+      - "easyopen/packages/design-tokens/**"
       - "easyopen/scripts/tests/app-build-workflows.test.mjs"
       - "easyopen/apps/catalog/**"
       - "easyopen/containers/**"
@@ -150,3 +154,57 @@ jobs:
         run: npm run typecheck
       - name: Build Android bundle
         run: npm run build
+
+  app-screen-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up account web Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22.23.5"
+      - name: Record account web runtime
+        id: account-node
+        run: echo "path=$(node -p process.execPath)" >> "$GITHUB_OUTPUT"
+      - name: Build account web
+        working-directory: easyopen/apps/account-web
+        run: |
+          npm ci
+          npm run build
+      - name: Set up app Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24.22.3"
+      - name: Build desktop
+        working-directory: easyopen/apps/desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Build mobile layout preview
+        working-directory: easyopen/apps/mobile
+        run: |
+          npm ci
+          npm run build:preview
+      - name: Install browser test dependencies
+        working-directory: easyopen/apps/web
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+      - name: Verify desktop and account layouts and server failure recovery
+        env:
+          EASYOPEN_ACCOUNT_WEB_NODE: ${{ steps.account-node.outputs.path }}
+          EASYOPEN_SCREENSHOT_DIR: ${{ runner.temp }}/easyopen-ui
+        run: node easyopen/scripts/verify-workspace-ui.mjs
+      - name: Verify mobile layouts and offline drawing
+        env:
+          EASYOPEN_SCREENSHOT_DIR: ${{ runner.temp }}/easyopen-ui
+        run: node easyopen/scripts/verify-mobile-design.mjs
+      - name: Upload actual component captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: easyopen-app-screen-qa
+          path: ${{ runner.temp }}/easyopen-ui
+          if-no-files-found: warn
+          retention-days: 14
